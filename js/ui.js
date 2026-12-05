@@ -399,11 +399,15 @@
     db.style.setProperty('--w', w + 'px');
   }
 
+  // オーラス：最後の局（東風戦は東4局、半荘戦は南4局）
+  const isAllLast = (g) => g.round === g.lastRound && g.kyoku === 3;
+
   function renderCenter() {
     const c = $('#center');
     const g = game;
     c.innerHTML = '';
     c.appendChild(el('div', 'rl', g.roundLabel()));
+    if (isAllLast(g)) c.appendChild(el('div', 'sub olast', 'オーラス'));
     const left = g.wall ? g.wall.length : 0;
     if (g.inHand && g.wall && !g.dealing && left === 0) {
       // 最後のツモの番は海底、そのあとの打牌は河底
@@ -859,7 +863,8 @@
     },
     // 局の始まり：「東2局 1本場」を卓の真ん中に大きく出す
     async roundIntro(g) {
-      const d = el('div', 'roundintro', `<div class="t">${g.roundLabel()}${g.honba ? `<small>${g.honba}本場</small>` : ''}</div>` +
+      const d = el('div', 'roundintro', (isAllLast(g) ? '<div class="ol">オーラス</div>' : '') +
+        `<div class="t">${g.roundLabel()}${g.honba ? `<small>${g.honba}本場</small>` : ''}</div>` +
         `<div class="s">親：${seatName(g, g.dealer)}</div>`);
       $('#board').appendChild(d);
       SFX.play('round');
@@ -951,6 +956,7 @@
   function peekBoard(on) {
     peeking = on;
     $('#overlay').classList.toggle('peek', on);
+    document.body.classList.toggle('peeking', on); // 盤面を見る間は「ロン」「ツモ」の文字を消して河を見せる
     let back = $('#backBtn');
     if (on && !back) {
       back = el('button', '', '結果に戻る');

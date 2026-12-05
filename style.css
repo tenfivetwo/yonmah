@@ -524,3 +524,9 @@ body.land #msgrow {
 .dlg .hand.big .meld { margin-left: calc(var(--w) * 0.3); }
 .dlg .hand.big .hrow > .meld:first-child { margin-left: 0; }
 .dlg .hand.big .tile.agari { box-shadow: 0 0 0 3px #ffd54a, 0 calc(var(--w) * 0.06) 0 #c3b27f; }
+/* オーラス */
+.roundintro .ol { display: inline-block; background: #c62828; color: #fff; font-weight: bold; border-radius: 99px; padding: 0 .9em; font-size: calc(var(--W) * 0.04); letter-spacing: .1em; margin-bottom: 2px; }
+#center .sub.olast { color: #ff8a80; font-weight: bold; letter-spacing: .1em; }
+/* 盤面を見る間は「ロン」「ツモ」の文字と帯を消し、矢印も薄くして河を見せる */
+body.peeking #winfx .word, body.peeking #winfx .banner { display: none; }
+body.peeking #winfx svg { opacity: .55; }
