@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>4人打ち麻雀</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <button id="menuBtn" aria-label="メニュー">≡</button>
+  <button id="speedBtn" aria-label="コンピュータの速さを切り替える"></button>
+  <div id="dorabox" hidden></div>
+  <div id="board"></div>
+  <div id="me">
+    <div id="msgrow"><span id="msg"></span><span id="hint"></span></div>
+    <div id="buttons"></div>
+    <div id="myrow"><div id="myhand"></div><div id="mymelds"></div></div>
+  </div>
+</div>
+<div id="overlay" hidden><div id="dialog"></div></div>
+<script src="js/core.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/game.js"></script>
+<script src="js/tiles.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
