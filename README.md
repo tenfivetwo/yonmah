@@ -70,6 +70,8 @@ node tools/serve.js
 | `js/ui.js` | 画面と操作 |
 | `tests/test-core.js` | 役と点数のテスト `node tests/test-core.js` |
 | `tests/sim.js` | コンピュータ4人の自動対局 `node tests/sim.js 40` |
+| `icons/` | アプリのアイコンと favicon（緑の卓に赤い「中」の牌）。作り直しは `powershell -ExecutionPolicy Bypass -File tools\make-icons.ps1` |
+| `manifest.webmanifest` | スマホのホーム画面に追加したときの名前・アイコン（全画面で開く） |
 | `tests/sim-style.js` | 打ち手のクセが数字に出ているか（鳴き・リーチ・放銃など） `node tests/sim-style.js 60` |
 
 ## 進み具合
