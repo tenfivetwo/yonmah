@@ -959,7 +959,17 @@
       document.body.appendChild(back);
     }
     if (back) back.hidden = !on;
+    if (on) placeBackBtn();
   }
+  // 「結果に戻る」はドラ表示を隠さないよう、縦向きは卓のすぐ下（メッセージの行）、横向きは左下に置く
+  function placeBackBtn() {
+    const back = $('#backBtn');
+    if (!back || back.hidden) return;
+    const land = document.body.classList.contains('land');
+    back.classList.toggle('land', land);
+    back.style.top = land ? '' : Math.round($('#board').getBoundingClientRect().bottom + 4) + 'px';
+  }
+  window.addEventListener('resize', () => setTimeout(placeBackBtn, 350));
 
   function makeDraggable(handle, target) {
     let start = null, dx = 0, dy = 0;

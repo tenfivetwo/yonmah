@@ -297,11 +297,12 @@ body.tworow #buttons { bottom: calc(var(--th) * 2.8 + 30px); }
 .dlg .grip:active { cursor: grabbing; }
 .dlg .grip span { width: 28px; height: 4px; border-radius: 2px; background: #b7ad93; }
 #backBtn {
-  position: fixed; right: 8px; top: calc(8px + var(--sat)); z-index: 40;
-  font: inherit; font-size: 16px; font-weight: bold; padding: 10px 22px; border: 0; border-radius: 12px; cursor: pointer;
+  position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + var(--sat)); z-index: 40;
+  font: inherit; font-size: 16px; font-weight: bold; padding: 8px 26px; border: 0; border-radius: 12px; cursor: pointer;
   background: #1b6446; color: #fff; box-shadow: 0 3px 0 #0e3a28, 0 6px 16px rgba(0, 0, 0, .5);
 }
 #backBtn[hidden] { display: none; }
+#backBtn.land { top: auto; left: calc(8px + env(safe-area-inset-left)); transform: none; bottom: calc(10px + env(safe-area-inset-bottom)); }
 
 /* ───── 横向き（スマホを横にしたとき・横長の画面）：卓を高さいっぱいに ───── */
 #menuBtn { left: calc(6px + env(safe-area-inset-left)); }
