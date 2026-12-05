@@ -791,11 +791,13 @@
       while (menuOpen) await new Promise((r) => setTimeout(r, 200));
     },
     async showWin(g, info) {
+      logWin(g, info);
       setMsg(`${info.label}　${seatName(g, info.winner)}の${info.tsumo ? 'ツモ' : 'ロン'}`);
       await winScene(g, info);
       return showDialog(winContent(g, info), [{ label: '次へ', main: true }], { movable: true });
     },
     async showDraw(g, info) {
+      logDraw(g, info);
       setMsg(`${info.label}　${info.reason}`);
       await view.delay(700);
       return showDialog(drawContent(g, info), [{ label: '次へ', main: true }], { movable: true });
@@ -939,12 +941,7 @@
       y.appendChild(el('div', 'h', r.yakuman ? (han > 1 ? `${han}倍役満` : '役満') : `${han}翻`));
     }
     c.appendChild(y);
-    let pts;
-    const pay = info.pay;
-    if (!info.tsumo) pts = `${pay.ron.toLocaleString()}点`;
-    else if (pay.all) pts = `${pay.all.toLocaleString()}点オール`;
-    else pts = `${pay.other.toLocaleString()}・${pay.dealer.toLocaleString()}点`;
-    const head = r.yakuman ? r.limit : `${r.fu}符 ${r.han}翻` + (r.limit ? `　${r.limit}` : '');
+    const { pts, head } = winPoints(info);
     const extra = [];
     if (info.honba) extra.push(`${info.honba}本場`);
     if (info.sticksTaken) extra.push(`供託${info.sticksTaken}本`);
@@ -1026,6 +1023,114 @@
     r.games++;
     r.ranks[g.ranking().indexOf(0)]++;
     try { localStorage.setItem(RKEY, JSON.stringify(r)); } catch (e) { /* 保存できなくても続ける */ }
+    // 対局ごとの履歴（新しい順・最大100件）
+    const hist = loadHistory();
+    hist.unshift({
+      at: Date.now(), length: settings.length, aka: !!settings.aka,
+      rank: g.ranking().indexOf(0) + 1,
+      players: g.ranking().map((q) => ({ name: nameOf(g, q), score: g.players[q].score, me: q === 0 })),
+      hands: handLog.slice(),
+    });
+    saveHistory(hist.slice(0, HMAX));
+  }
+
+  // ───────── 結果の履歴 ─────────
+  const HKEY = 'mj4-history';
+  const HMAX = 100;
+  let handLog = []; // 今の対局の局ごとの結果
+  function loadHistory() { try { const h = JSON.parse(localStorage.getItem(HKEY) || '[]'); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
+  function saveHistory(h) { try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch (e) { /* 保存できなくても続ける */ } }
+  const nameOf = (g, q) => (q === 0 ? 'あなた' : g.players[q].name);
+  const honbaText = (n) => (n ? ` ${n}本場` : '');
+
+  function winPoints(info) {
+    const r = info.result, pay = info.pay;
+    let pts;
+    if (!info.tsumo) pts = `${pay.ron.toLocaleString()}点`;
+    else if (pay.all) pts = `${pay.all.toLocaleString()}点オール`;
+    else pts = `${pay.other.toLocaleString()}・${pay.dealer.toLocaleString()}点`;
+    const head = r.yakuman ? r.limit : `${r.fu}符 ${r.han}翻` + (r.limit ? `　${r.limit}` : '');
+    return { pts, head };
+  }
+  function logWin(g, info) {
+    const { pts, head } = winPoints(info);
+    handLog.push({
+      t: 'win', label: info.label + honbaText(info.honba), tsumo: !!info.tsumo,
+      w: nameOf(g, info.winner), l: info.tsumo ? null : nameOf(g, info.loser),
+      wMe: info.winner === 0, lMe: info.loser === 0,
+      pts, head, yaku: info.result.yaku.map(([n, h]) => (/ドラ/.test(n) && h > 1 ? n + h : n)), gain: info.deltas[info.winner],
+    });
+  }
+  function logDraw(g, info) {
+    handLog.push({
+      t: info.type, label: info.label + honbaText(g.honba), reason: info.reason,
+      tenpai: [0, 1, 2, 3].filter((q) => info.tenpai[q]).map((q) => nameOf(g, q)),
+    });
+  }
+
+  function handLine(h) {
+    const d = el('div', 'hl');
+    if (h.t === 'win') {
+      if (h.lMe) d.classList.add('lose');
+      else if (h.wMe) d.classList.add('win');
+      const what = h.tsumo ? `<b>${h.w}</b> のツモ` : `<b>${h.l}</b> → <b>${h.w}</b> に振り込み`;
+      d.innerHTML = `<span class="lb">${h.label}</span><span class="wh">${what}</span><span class="pt">${h.pts}</span>` +
+        `<small>${h.head}　${h.yaku.join('・')}</small>`;
+    } else {
+      const what = h.t === 'draw' ? `流局（テンパイ：${h.tenpai.length ? h.tenpai.join('・') : 'なし'}）` : `途中流局（${h.reason}）`;
+      d.innerHTML = `<span class="lb">${h.label}</span><span class="wh">${what}</span>`;
+    }
+    return d;
+  }
+
+  function historyDialog() {
+    const c = el('div', 'histdlg');
+    c.appendChild(el('h2', '', '結果の履歴'));
+    const r = loadRecord();
+    const hist = loadHistory();
+    if (!r.games && !hist.length) {
+      c.appendChild(el('div', 'note', 'まだ記録がありません。対局を最後まで打つと、ここに残ります。'));
+      return showDialog(c, [{ label: '閉じる', main: true }]);
+    }
+    if (r.games) {
+      const avg = r.ranks.reduce((a, n, i) => a + n * (i + 1), 0) / r.games;
+      c.appendChild(el('div', 'sum', `${r.games}回　` + r.ranks.map((n, i) => `${i + 1}位${n}`).join('・') + `　平均${avg.toFixed(2)}位`));
+    }
+    let wins = 0, deals = 0, hands = 0;
+    for (const g of hist) for (const h of g.hands || []) { hands++; if (h.t === 'win' && h.wMe) wins++; if (h.t === 'win' && h.lMe) deals++; }
+    if (hands) c.appendChild(el('div', 'sum', `あなたの和了 ${wins}回・振り込み ${deals}回（${hands}局のうち）`));
+    c.appendChild(el('div', 'note small', '対局をタップすると、局ごとの結果（誰が誰に振り込んだか）が開きます。'));
+    const list = el('div', 'hist');
+    for (const g of hist) {
+      const dt = new Date(g.at);
+      const pad = (n) => String(n).padStart(2, '0');
+      const when = `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      const me = g.players.find((p) => p.me);
+      const det = el('details', 'game');
+      det.appendChild(el('summary', 'r' + g.rank,
+        `<span class="dt">${when}</span><span class="ln">${LENGTH_LABEL[g.length] || ''}</span><span class="rk">${g.rank}位</span><span class="sc">${me ? me.score.toLocaleString() : ''}</span>`));
+      const t = el('table', 'sc');
+      g.players.forEach((p, i) => {
+        const tr = el('tr');
+        tr.innerHTML = `<td>${i + 1}位</td><td>${p.name}</td><td class="num">${p.score.toLocaleString()}</td>`;
+        if (p.me) tr.style.fontWeight = 'bold';
+        t.appendChild(tr);
+      });
+      det.appendChild(t);
+      const hl = el('div', 'hands');
+      for (const h of g.hands || []) hl.appendChild(handLine(h));
+      det.appendChild(hl);
+      list.appendChild(det);
+    }
+    c.appendChild(list);
+    return showDialog(c, [{ label: '閉じる', main: true, value: 'close' }, { label: '履歴を消す', value: 'clear' }]).then((v) => {
+      if (v !== 'clear') return;
+      return showDialog(el('div', 'note', '成績と履歴をすべて消しますか？（元に戻せません）'),
+        [{ label: '消す', main: true, value: 'yes' }, { label: 'やめる', value: 'no' }]).then((a) => {
+        if (a === 'yes') { try { localStorage.removeItem(HKEY); localStorage.removeItem(RKEY); } catch (e) { /* 何もしない */ } }
+        showHome();
+      });
+    });
   }
 
   function showHome() {
@@ -1053,8 +1158,9 @@
 
     const sub = el('div', 'subbtns');
     const btn = (label, fn) => { const b = el('button', '', label); b.addEventListener('click', fn); sub.appendChild(b); };
+    btn('履歴', () => historyDialog());
     btn('ルール', () => rulesDialog());
-    btn('打ち手の紹介', () => playersDialog());
+    btn('打ち手', () => playersDialog());
     btn('設定', () => homeSettingsDialog());
     inner.appendChild(sub);
 
@@ -1166,6 +1272,7 @@
     const agents = [human, new CpuAgent(), new CpuAgent(), new CpuAgent()];
     // 相手は対局ごとに 8人から3人。座る席もばらばら
     opponents = window.MJAI.pickOpponents();
+    handLog = [];
     game = new Game({
       length: settings.length, aka: settings.aka, ...speedOpts(), onSetup: window.__onSetup,
       names: ['あなた'].concat(opponents.map((o) => o.name)), styles: [null].concat(opponents.map((o) => o.style)),

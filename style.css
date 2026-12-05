@@ -455,3 +455,25 @@ body.land #msgrow {
   #home .deco { --w: 34px; }
   #home h1 { font-size: 26px; margin: 0; }
 }
+/* 結果の履歴 */
+.histdlg .sum { text-align: center; font-size: 14px; margin: 2px 0; }
+.histdlg .hist { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.histdlg details.game { background: #ece5d0; border-radius: 10px; padding: 0 10px; }
+.histdlg details.game[open] { padding-bottom: 8px; }
+.histdlg summary { display: grid; grid-template-columns: 6.5em 3.5em 2.5em 1fr; align-items: center; gap: 6px; padding: 8px 0; cursor: pointer; font-size: 15px; list-style: none; }
+.histdlg summary::-webkit-details-marker { display: none; }
+.histdlg summary::after { content: '▸'; position: absolute; right: 0; }
+.histdlg summary { position: relative; padding-right: 16px; }
+.histdlg details[open] summary::after { content: '▾'; }
+.histdlg summary .dt { color: #555; font-size: 13px; }
+.histdlg summary .rk { font-weight: bold; }
+.histdlg summary .sc { text-align: right; font-variant-numeric: tabular-nums; }
+.histdlg summary.r1 .rk { color: #b8860b; }
+.histdlg summary.r4 .rk { color: #b03030; }
+.histdlg .hands { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.histdlg .hl { display: grid; grid-template-columns: 5.6em 1fr auto; column-gap: 6px; font-size: 13.5px; background: #fff8e6; border-radius: 6px; padding: 4px 6px; }
+.histdlg .hl .lb { color: #3b5a4c; font-weight: bold; }
+.histdlg .hl .pt { font-variant-numeric: tabular-nums; }
+.histdlg .hl small { grid-column: 2 / 4; color: #666; font-size: 12px; }
+.histdlg .hl.win { background: #dff1e4; }
+.histdlg .hl.lose { background: #f8dede; }
