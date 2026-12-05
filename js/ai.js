@@ -11,20 +11,44 @@
   // someru  染め手好き、yakuhai 字牌・役牌好き、tanyao 断幺九好き（0〜1）
   // vw      牌の好みをどれだけ優先するか（0 = 牌効率だけ）
   // noise   たまに2番目の牌を切る確率、think 考える時間の倍率
-  const DEFAULT_STYLE = { call: 1, riichi: 1, defense: 1, someru: 0, yakuhai: 0, tanyao: 0, vw: 0, noise: 0, think: 1 };
+  // ponder  危ない牌を切る前にどれだけ迷うか（0 = 迷わない）
+  const DEFAULT_STYLE = { call: 1, riichi: 1, defense: 1, someru: 0, yakuhai: 0, tanyao: 0, vw: 0, noise: 0, think: 1, ponder: 1 };
   const CHARACTERS = [
-    { name: 'タケシ', title: '鳴き虫', desc: 'よく鳴いて、とにかく早く上がりたがる。考えるのも早い', style: { call: 2, tanyao: 1, vw: 1, think: 0.6 } },
-    { name: 'ミホ', title: 'リーチ一直線', desc: '聴牌したらすぐリーチ。相手のリーチにもひるまない', style: { riichi: 2, defense: 0 } },
-    { name: 'ゲン', title: '石橋', desc: '危ない牌は切らない。門前でじっくり。考えるのは長め', style: { call: 0, defense: 2, think: 1.4 } },
+    { name: 'タケシ', title: '鳴き虫', desc: 'よく鳴いて、とにかく早く上がりたがる。考えるのも早い', style: { call: 2, tanyao: 1, vw: 1, think: 0.6, ponder: 0.3 } },
+    { name: 'ミホ', title: 'リーチ一直線', desc: '聴牌したらすぐリーチ。相手のリーチにもひるまない', style: { riichi: 2, defense: 0, ponder: 0.4 } },
+    { name: 'ゲン', title: '石橋', desc: '危ない牌は切らない。門前でじっくり。考えるのは長め', style: { call: 0, defense: 2, think: 1.4, ponder: 1.8 } },
     { name: 'ソメコ', title: '染め好き', desc: 'ひとつの色に寄せたがる。染めるためなら鳴く', style: { someru: 1, call: 2, vw: 1.5 } },
     { name: 'リュウ', title: '役牌番長', desc: '序盤は役牌を大事に持ち、出たらすかさずポン', style: { yakuhai: 1, vw: 1 } },
-    { name: 'ハカセ', title: '長考の理論派', desc: '牌効率どおりの正統派。とにかくよく考える', style: { think: 1.8 } },
-    { name: 'ヒナ', title: 'のんびり初心者', desc: 'ときどきうっかりした牌を切る。押し引きは苦手', style: { noise: 0.2, defense: 0, think: 1.2 } },
-    { name: 'シズカ', title: 'ダマの名手', desc: 'リーチをあまりかけず、黙って待つ', style: { riichi: 0, vw: 0.5 } },
+    { name: 'ハカセ', title: '長考の理論派', desc: '牌効率どおりの正統派。とにかくよく考える', style: { think: 1.8, ponder: 1.4 } },
+    { name: 'ヒナ', title: 'のんびり初心者', desc: 'ときどきうっかりした牌を切る。押し引きは苦手', style: { noise: 0.2, defense: 0, think: 1.2, ponder: 1.3 } },
+    { name: 'シズカ', title: 'ダマの名手', desc: 'リーチをあまりかけず、黙って待つ', style: { riichi: 0, vw: 0.5, ponder: 0.7 } },
   ];
+  // オーラス（最後の局）の着順で押し引きを変える
+  //  トップ：守りを固め、早く終わらせたいので鳴きやすく
+  //  2・3着で上も下も離れている（この着順で十分）：降りる
+  //  ラスで上との差が大きい：降りても変わらないので押す
+  function situation(game, seat) {
+    if (!game.ranking || game.round !== game.lastRound || game.kyoku !== 3) return null;
+    const rk = game.ranking();
+    const pos = rk.indexOf(seat);
+    const sc = (q) => game.players[q].score;
+    const me = sc(seat);
+    const up = pos > 0 ? sc(rk[pos - 1]) - me : Infinity;
+    const down = pos < 3 ? me - sc(rk[pos + 1]) : Infinity;
+    if (pos === 0) return { defense: +1, call: +1 };
+    if (pos === 3) return up > 8000 ? { defense: -1 } : null;
+    if (up > 12000 && down > 8000) return { defense: +1 };
+    return null;
+  }
   function styleOf(game, seat) {
     const p = game.players[seat];
-    return Object.assign({}, DEFAULT_STYLE, (p && p.style) || {});
+    const S = Object.assign({}, DEFAULT_STYLE, (p && p.style) || {});
+    const sit = situation(game, seat);
+    if (sit) {
+      if (sit.defense) S.defense = Math.max(0, Math.min(2, S.defense + sit.defense));
+      if (sit.call) S.call = Math.min(2, S.call + sit.call);
+    }
+    return S;
   }
   // 対局ごとに3人を選び、座る席もばらばらにする（席1〜3の順に並べて返す）
   function pickOpponents(rnd = Math.random) {
@@ -82,15 +106,56 @@
     return n;
   }
 
-  // 他家の立直・3副露を脅威とみる
+  // 鳴いている人の手を読む：染め手（someru に色）・トイトイ
+  function readOpen(game, p) {
+    const open = p.melds.filter((m) => m.type !== 'ankan');
+    if (!open.length) return {};
+    const out = {};
+    const kinds = p.melds.flatMap((m) => MJ.meldKinds(m));
+    const suits = new Set(kinds.filter((k) => k < 27).map((k) => (k / 9) | 0));
+    if (p.melds.length >= 2 && suits.size === 1) {
+      const su = [...suits][0];
+      const ds = p.discards.map((d) => kindOf(d.id));
+      const inSuit = ds.filter((k) => k < 27 && ((k / 9) | 0) === su).length;
+      // その色をほとんど切っていない
+      if (ds.length >= 4 && (inSuit <= 1 || inSuit / ds.length < 0.15)) out.someru = su;
+    }
+    if (p.melds.length >= 2 && p.melds.every((m) => m.type !== 'chi')) out.toitoi = true;
+    return out;
+  }
+
+  // 他家の立直・3副露・染め手・トイトイを脅威とみる
   function threats(game, seat) {
     const list = [];
     for (const p of game.players) {
       if (p.seat === seat) continue;
-      if (p.riichi) list.push({ seat: p.seat, w: 1 });
-      else if (p.melds.length >= 3) list.push({ seat: p.seat, w: 0.6 });
+      if (p.riichi) { list.push({ seat: p.seat, w: 1 }); continue; }
+      const r = readOpen(game, p);
+      const n = p.melds.length;
+      if (r.someru != null) list.push({ seat: p.seat, w: n >= 3 ? 0.9 : 0.6, someru: r.someru, toitoi: !!r.toitoi });
+      else if (r.toitoi && n >= 3) list.push({ seat: p.seat, w: 0.8, toitoi: true });
+      else if (n >= 3) list.push({ seat: p.seat, w: 0.6 });
     }
     return list;
+  }
+
+  // 脅威 t に対する牌の危なさ
+  function dangerFor(game, k, t) {
+    const d = danger(game, k, t.seat);
+    if (!d) return 0;
+    const visible = game.visibleCounts(-1);
+    if (t.someru != null) {
+      // 染め手：ほかの色はほぼ通る。その色と字牌が危ない
+      if (k < 27 && ((k / 9) | 0) !== t.someru) return 0.2;
+      return Math.max(d, isHonor(k) ? 3.5 : 6);
+    }
+    if (t.toitoi) {
+      // トイトイ：スジは関係ない。見えている枚数が少ない牌（重なっていそうな牌）が危ない
+      if (visible[k] >= 3) return 0.3;
+      if (visible[k] === 2) return 2;
+      return isYaochu(k) ? 5 : 4;
+    }
+    return d;
   }
 
   // 牌の危なさ（0 = 安全）
@@ -178,7 +243,7 @@
       }
     }
     if (defend) {
-      for (const x of list) x.d = th.reduce((a, t) => a + t.w * danger(game, x.k, t.seat), 0);
+      for (const x of list) x.d = th.reduce((a, t) => a + t.w * dangerFor(game, x.k, t), 0);
       list.sort((a, b) => (a.d - b.d) || (a.s - b.s) || (key(b) - key(a)) || (a.v - b.v));
     } else {
       list.sort((a, b) => (a.s2 - b.s2) || (key(b) - key(a)) || (a.v - b.v));
@@ -226,7 +291,7 @@
         const w = MJ.waits(c, mc);
         const left = w.reduce((a, t) => a + Math.max(0, 4 - visible[t]), 0);
         c[k]++;
-        const dsum = th.reduce((a, t) => a + danger(game, k, t.seat), 0);
+        const dsum = th.reduce((a, t) => a + dangerFor(game, k, t), 0);
         const score = left * 2 - dsum;
         if (left > 0 && (!best || score > best.score)) best = { id, score };
       }
@@ -329,7 +394,29 @@
     return { type: 'pass' };
   }
 
-  const api = { chooseTurn, chooseReaction, chooseDiscard, danger, threats, CHARACTERS, DEFAULT_STYLE, pickOpponents, styleOf };
+  // 考えるふりの時間の倍率（決めた打牌に合わせる）
+  function thinkFactor(game, seat, o, act) {
+    const S = styleOf(game, seat);
+    const p = game.players[seat];
+    if (!act) return 1;
+    if (act.type === 'tsumo') return 0.6;
+    if (act.type !== 'discard') return 1;
+    let f = 1;
+    const k = kindOf(act.id);
+    const th = threats(game, seat);
+    if (th.length) {
+      const d = th.reduce((a, t) => a + t.w * dangerFor(game, k, t), 0);
+      // 危ない牌ほど長く迷う。安全な牌ならすぐ切る
+      if (d >= 3) f *= 1 + Math.min(2.5, d / 3) * S.ponder;
+      else if (d < 0.5) f *= 0.7;
+    } else if (act.id === p.drawn && isHonor(k) && game.wall && game.wall.length > 50) {
+      f *= 0.5; // 序盤のいらない字牌のツモ切り
+    }
+    if (act.riichi) f *= 1.3;
+    return f;
+  }
+
+  const api = { chooseTurn, chooseReaction, chooseDiscard, danger, dangerFor, threats, readOpen, situation, thinkFactor, CHARACTERS, DEFAULT_STYLE, pickOpponents, styleOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJAI = api;
 })(typeof window !== 'undefined' ? window : globalThis);

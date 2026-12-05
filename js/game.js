@@ -21,9 +21,11 @@
       const p = game.players[seat];
       // リーチ中のツモ切りは短く、それ以外は考えるふりの時間を入れる
       const quick = p.riichi && !o.tsumo;
+      const act = AI.chooseTurn(game, seat, o);
       if (game.view.thinking && !quick) game.view.thinking(seat);
-      await game.view.delay(quick ? game.opts.cpuDelay : game.thinkMs(seat));
-      return AI.chooseTurn(game, seat, o);
+      // 危ない牌を切る前は長く迷う（迷い方は打ち手による）
+      await game.view.delay(quick ? game.opts.cpuDelay : game.thinkMs(seat) * AI.thinkFactor(game, seat, o, act));
+      return act;
     }
     async react(game, seat, o) {
       return AI.chooseReaction(game, seat, o);
@@ -39,8 +41,9 @@
   }
 
   class Game {
+    // ルールの選択：double ダブロン（false なら頭ハネ）、pao 責任払い、nagashi 流し満貫、kiriage 切り上げ満貫
     constructor(opts, agents, view) {
-      this.opts = Object.assign({ length: 'hanchan', aka: true, cpuDelay: 500, names: ['あなた', '下家', '対面', '上家'] }, opts);
+      this.opts = Object.assign({ length: 'hanchan', aka: true, double: false, pao: true, nagashi: true, kiriage: false, cpuDelay: 500, names: ['あなた', '下家', '対面', '上家'] }, opts);
       this.rnd = this.opts.random || Math.random;
       this.agents = agents;
       this.view = view || nullView;
@@ -128,7 +131,7 @@
     advance(res) {
       const dealer = this.dealer;
       let renchan;
-      if (res.type === 'win') renchan = res.winner === dealer;
+      if (res.type === 'win') renchan = (res.winners || [res.winner]).includes(dealer);
       else if (res.type === 'draw') renchan = res.tenpai[dealer];
       else renchan = true;
       if (res.type === 'win') this.honba = renchan ? this.honba + 1 : 0;
@@ -162,7 +165,7 @@
         Object.assign(p, {
           hand: [], melds: [], discards: [], drawn: null,
           riichi: false, doubleRiichi: false, ippatsu: false, riichiLogIdx: -1, riichiMarkNext: false,
-          furitenTemp: false, furitenRiichi: false, firstTurn: true, revealed: false,
+          furitenTemp: false, furitenRiichi: false, firstTurn: true, revealed: false, pao: null,
         });
       }
       this.handDice = [this.roll(), this.roll()];
@@ -216,6 +219,8 @@
       return t;
     }
 
+    sfx(name, seat) { if (this.view.sfx) this.view.sfx(name, seat); }
+
     breakIppatsu() {
       for (const p of this.players) p.ippatsu = false;
     }
@@ -245,6 +250,7 @@
         chankan: !!flags.chankan,
         tenhou: tsumo && seat === this.dealer && p.firstTurn && this.noCalls,
         chiihou: tsumo && seat !== this.dealer && p.firstTurn && this.noCalls,
+        kiriage: !!this.opts.kiriage,
         dora: this.doraKinds(),
         ura: riichi ? this.uraIndicators().map((id) => MJ.doraOf(kindOf(id))) : [],
         aka,
@@ -358,7 +364,7 @@
       for (const q of humanSeats) {
         // 上家側（先の順番）のコンピュータがロンしているなら頭ハネで聞く必要がない
         const before = order.slice(0, order.indexOf(q));
-        if (before.some((x) => ans[x] && ans[x].type === 'ron')) continue;
+        if (!this.opts.double && before.some((x) => ans[x] && ans[x].type === 'ron')) continue;
         // 鳴きしかなく、コンピュータがロンするなら聞かない
         if (!opts[q].ron && order.some((x) => ans[x] && ans[x].type === 'ron')) continue;
         this.view.update(this);
@@ -372,8 +378,12 @@
           if (p.riichi) p.furitenRiichi = true;
         }
       }
-      const ron = order.find((q) => ans[q] && ans[q].type === 'ron');
-      if (ron != null) return { type: 'ron', seat: ron, result: opts[ron].ron };
+      const rons = order.filter((q) => ans[q] && ans[q].type === 'ron');
+      if (rons.length) {
+        // ダブロンなしなら頭ハネ（切った人から順番が近い人だけ）
+        const seats = this.opts.double ? rons : rons.slice(0, 1);
+        return { type: 'ron', seat: seats[0], seats, results: seats.map((q) => opts[q].ron) };
+      }
       if (kakan) return null;
       const pk = order.find((q) => ans[q] && (ans[q].type === 'pon' || ans[q].type === 'kan'));
       if (pk != null) return { type: ans[pk].type, seat: pk };
@@ -417,6 +427,11 @@
       }
       meld.calledId = id;
       p.melds.push(meld);
+      if (call.type !== 'chi' && !p.pao) {
+        const sets = p.melds.filter((m) => m.type !== 'chi');
+        if (k >= 31 && sets.filter((m) => m.kind >= 31).length === 3) p.pao = { from, yaku: '大三元' };
+        if (k >= 27 && k <= 30 && sets.filter((m) => m.kind >= 27 && m.kind <= 30).length === 4) p.pao = { from, yaku: '大四喜' };
+      }
       p.drawn = null;
       this.noCalls = false;
       this.breakIppatsu();
@@ -427,6 +442,7 @@
       this.setupHand();
       this.view.handStart(this);
       this.view.update(this);
+      if (this.view.roundIntro) await this.view.roundIntro(this);
       if (this.view.rollDice) await this.view.rollDice(this, this.handDice);
       await this.dealHand();
       let cur = this.dealer;
@@ -441,6 +457,7 @@
         if (needDraw) {
           if (this.wall.length === 0) return this.exhaustiveDraw();
           this.drawTile(cur);
+          this.sfx('draw', cur);
           rinshan = false;
         }
         let act;
@@ -478,7 +495,7 @@
             this.view.announce(cur, 'カン');
             this.view.update(this);
             const r = await this.collectReactions(cur, id, true);
-            if (r && r.type === 'ron') return this.finishWin(r.seat, cur, r.result, id);
+            if (r && r.type === 'ron') return this.finishRon(r, cur, id);
             this.kanBy.push(cur);
             this.noCalls = false;
             this.breakIppatsu();
@@ -513,13 +530,15 @@
           p.doubleRiichi = p.firstTurn && this.noCalls;
           this.view.announce(cur, 'リーチ');
         }
+        this.sfx(riichiNow ? 'riichiDiscard' : 'discard', cur);
         p.firstTurn = false;
         this.view.update(this);
 
         const r = await this.collectReactions(cur, id, false);
-        if (r && r.type === 'ron') return this.finishWin(r.seat, cur, r.result, id);
+        if (r && r.type === 'ron') return this.finishRon(r, cur, id);
 
         if (riichiNow) {
+          this.sfx('stick', cur);
           p.riichi = true;
           p.ippatsu = true;
           p.riichiLogIdx = this.discardLog.length;
@@ -557,27 +576,53 @@
       }
     }
 
-    async finishWin(winner, loser, result, winId) {
+    // ロン（ダブロンなら1人ずつ。本場と供託は切った人から近い人が受け取る）
+    async finishRon(r, loser, winId) {
+      if (r.seats.length >= 3) return this.abort('三家和');
+      const infos = [];
+      for (let i = 0; i < r.seats.length; i++) {
+        const res = await this.finishWin(r.seats[i], loser, r.results[i], winId, { first: i === 0, multi: r.seats.length > 1 });
+        infos.push(res.info);
+      }
+      return { type: 'win', winner: r.seats[0], winners: r.seats, loser, info: infos[0], infos };
+    }
+
+    async finishWin(winner, loser, result, winId, ex = { first: true }) {
       const dealer = this.dealer;
       const isDealer = winner === dealer;
       const tsumo = loser == null;
       const pay = MJ.payments(result.base, isDealer, tsumo);
       const deltas = [0, 0, 0, 0];
+      const honba = ex.first ? this.honba : 0;
+      const wp0 = this.players[winner];
+      // パオ：役満の1つ分は鳴かせた人の責任（ツモなら全額、他の人からのロンなら半分）
+      let paoSeat = null, paoBase = 0;
+      if (this.opts.pao && wp0.pao && result.yakuman && result.yaku.some(([n]) => n === wp0.pao.yaku) && wp0.pao.from !== loser) {
+        paoSeat = wp0.pao.from; paoBase = 8000;
+      }
+      const restBase = result.base - paoBase;
+      const add = (q, amt) => { deltas[q] -= amt; deltas[winner] += amt; };
       if (!tsumo) {
-        const amt = pay.ron + this.honba * 300;
-        deltas[loser] -= amt;
-        deltas[winner] += amt;
+        if (paoSeat != null) {
+          const half = MJ.payments(paoBase, isDealer, false).ron / 2;
+          add(paoSeat, half);
+          add(loser, half + (restBase ? MJ.payments(restBase, isDealer, false).ron : 0) + honba * 300);
+        } else add(loser, pay.ron + honba * 300);
+      } else if (paoSeat != null) {
+        add(paoSeat, MJ.payments(paoBase, isDealer, false).ron + honba * 300);
+        if (restBase) {
+          const rp = MJ.payments(restBase, isDealer, true);
+          for (let q = 0; q < 4; q++) if (q !== winner) add(q, isDealer ? rp.all : (q === dealer ? rp.dealer : rp.other));
+        }
       } else {
         for (let q = 0; q < 4; q++) {
           if (q === winner) continue;
-          const amt = (isDealer ? pay.all : (q === dealer ? pay.dealer : pay.other)) + this.honba * 100;
-          deltas[q] -= amt;
-          deltas[winner] += amt;
+          add(q, (isDealer ? pay.all : (q === dealer ? pay.dealer : pay.other)) + honba * 100);
         }
       }
-      deltas[winner] += this.sticks * 1000;
-      const sticksTaken = this.sticks;
-      this.sticks = 0;
+      const sticksTaken = ex.first ? this.sticks : 0;
+      deltas[winner] += sticksTaken * 1000;
+      if (ex.first) this.sticks = 0;
       for (let q = 0; q < 4; q++) this.players[q].score += deltas[q];
       const wp = this.players[winner];
       wp.revealed = true;
@@ -585,7 +630,7 @@
       this.view.announce(winner, tsumo ? 'ツモ' : 'ロン');
       this.view.update(this);
       const info = {
-        type: 'win', winner, loser, tsumo, result, deltas, pay, sticksTaken, honba: this.honba,
+        type: 'win', winner, loser, tsumo, result, deltas, pay, sticksTaken, honba, pao: paoSeat, multi: !!ex.multi,
         hand: wp.hand.filter((id) => !(tsumo && id === winId)), winId, melds: wp.melds,
         dora: this.doraIndicators(), ura: wp.riichi ? this.uraIndicators() : null,
         label: this.roundLabel(),
@@ -598,7 +643,20 @@
       const tenpai = this.players.map((p) => this.waitsOf(p.seat).length > 0);
       const n = tenpai.filter(Boolean).length;
       const deltas = [0, 0, 0, 0];
-      if (n > 0 && n < 4) {
+      // 流し満貫：捨て牌がすべて么九牌で、どれも鳴かれていない人（満貫のツモと同じ支払い。ノーテン罰符はなし）
+      const nagashi = this.opts.nagashi
+        ? this.players.filter((p) => p.discards.length && p.discards.every((d) => MJ.isYaochu(kindOf(d.id)) && !d.called)).map((p) => p.seat)
+        : [];
+      if (nagashi.length) {
+        for (const w of nagashi) {
+          const pay = MJ.payments(2000, w === this.dealer, true);
+          for (let q = 0; q < 4; q++) {
+            if (q === w) continue;
+            const amt = w === this.dealer ? pay.all : (q === this.dealer ? pay.dealer : pay.other);
+            deltas[q] -= amt; deltas[w] += amt;
+          }
+        }
+      } else if (n > 0 && n < 4) {
         for (let q = 0; q < 4; q++) deltas[q] = tenpai[q] ? 3000 / n : -3000 / (4 - n);
       }
       for (let q = 0; q < 4; q++) {
@@ -607,8 +665,8 @@
       }
       this.inHand = false;
       this.view.update(this);
-      await this.view.showDraw(this, { type: 'draw', reason: '流局', tenpai, deltas, label: this.roundLabel() });
-      return { type: 'draw', tenpai };
+      await this.view.showDraw(this, { type: 'draw', reason: nagashi.length ? '流し満貫' : '流局', tenpai, nagashi, deltas, label: this.roundLabel() });
+      return { type: 'draw', tenpai, nagashi };
     }
 
     async abort(reason) {

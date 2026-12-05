@@ -114,6 +114,10 @@ eq('30-4', MJ.payments(MJ.basePoints(4, 30, 0), false, false), { ron: 7700 });
 eq('dealer 30-4', MJ.payments(MJ.basePoints(4, 30, 0), true, false), { ron: 11600 });
 eq('25-4 tsumo', MJ.payments(MJ.basePoints(4, 25, 0), false, true), { dealer: 3200, other: 1600 });
 eq('yakuman ron', MJ.payments(MJ.basePoints(0, 0, 1), false, false), { ron: 32000 });
+eq('kiriage 30-4', MJ.payments(MJ.basePoints(4, 30, 0, true), false, false), { ron: 8000 });
+eq('kiriage 60-3', MJ.payments(MJ.basePoints(3, 60, 0, true), true, false), { ron: 12000 });
+eq('kiriage name', MJ.limitName(4, 30, 0, true), '満貫');
+eq('no kiriage 30-4 name', MJ.limitName(4, 30, 0, false), '');
 // ドラ表示
 eq('dora9m', MJ.doraOf(K('9m')), K('1m'));
 eq('doraN', MJ.doraOf(K('4z')), K('1z'));

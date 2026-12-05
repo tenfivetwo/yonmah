@@ -1,5 +1,6 @@
 // コンピュータ4人で自動対局して、落ちない・点数がずれないかを確かめる
-//   node tests/sim.js [対局数]
+//   node tests/sim.js [対局数] [ルール]
+//   ルールは , 区切り：double（ダブロン）・kiriage（切り上げ満貫）・nopao・nonagashi
 'use strict';
 const { Game, CpuAgent } = require('../js/game.js');
 
@@ -13,7 +14,9 @@ function mulberry32(a) {
 }
 
 const N = +process.argv[2] || 20;
-const stats = { hands: 0, win: 0, tsumo: 0, ron: 0, draw: 0, abort: {}, yaku: {}, limit: {}, calls: 0, riichi: 0, maxHandMs: 0 };
+const R = (process.argv[3] || '').split(',');
+const rules = { double: R.includes('double'), kiriage: R.includes('kiriage'), pao: !R.includes('nopao'), nagashi: !R.includes('nonagashi') };
+const stats = { multi: 0, pao: 0, nagashi: 0, hands: 0, win: 0, tsumo: 0, ron: 0, draw: 0, abort: {}, yaku: {}, limit: {}, calls: 0, riichi: 0, maxHandMs: 0 };
 let problems = 0;
 
 function check(game, where) {
@@ -27,6 +30,8 @@ const view = {
   delay() { return Promise.resolve(); },
   async showWin(g, info) {
     stats.hands++; stats.win++; info.tsumo ? stats.tsumo++ : stats.ron++;
+    if (info.multi) stats.multi++;
+    if (info.pao != null) stats.pao++;
     for (const [name] of info.result.yaku) stats.yaku[name] = (stats.yaku[name] || 0) + 1;
     const l = info.result.limit || 'それ以下';
     stats.limit[l] = (stats.limit[l] || 0) + 1;
@@ -37,6 +42,7 @@ const view = {
   },
   async showDraw(g, info) {
     stats.hands++;
+    if (info.nagashi && info.nagashi.length) stats.nagashi++;
     if (info.type === 'draw') stats.draw++; else stats.abort[info.reason] = (stats.abort[info.reason] || 0) + 1;
     stats.maxHandMs = Math.max(stats.maxHandMs, Date.now() - this.t0);
     check(g, 'draw');
@@ -48,7 +54,7 @@ const view = {
   const t0 = Date.now();
   for (let i = 0; i < N; i++) {
     const agents = [0, 1, 2, 3].map(() => new CpuAgent());
-    const g = new Game({ cpuDelay: 0, random: mulberry32(1000 + i), length: i % 2 ? 'tonpuu' : 'hanchan' }, agents, view);
+    const g = new Game({ cpuDelay: 0, random: mulberry32(1000 + i), length: i % 2 ? 'tonpuu' : 'hanchan', ...rules }, agents, view);
     try {
       await g.run();
     } catch (e) {
@@ -60,6 +66,7 @@ const view = {
   const top = Object.entries(stats.yaku).sort((a, b) => b[1] - a[1]);
   console.log(`対局 ${N} / 局 ${stats.hands} / 和了 ${stats.win}（ツモ ${stats.tsumo} ロン ${stats.ron}）/ 流局 ${stats.draw} / 途中流局`, stats.abort);
   console.log(`鳴き ${stats.calls} / 立直 ${stats.riichi} / 1局の最長 ${stats.maxHandMs}ms / 全体 ${sec}s`);
+  console.log('ルール', rules, `/ ダブロンの和了 ${stats.multi} / パオ ${stats.pao} / 流し満貫 ${stats.nagashi}`);
   console.log('点数の段階', stats.limit);
   console.log('役', top.map(([k, v]) => `${k}:${v}`).join(' '));
   console.log(problems ? `問題 ${problems} 件` : '問題なし');

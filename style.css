@@ -477,3 +477,41 @@ body.land #msgrow {
 .histdlg .hl small { grid-column: 2 / 4; color: #666; font-size: 12px; }
 .histdlg .hl.win { background: #dff1e4; }
 .histdlg .hl.lose { background: #f8dede; }
+
+/* 局の始まり */
+.roundintro {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none;
+  background: rgba(8, 30, 22, .88); color: #fff; border: 2px solid #ffd54a; border-radius: 16px;
+  padding: calc(var(--W) * 0.025) calc(var(--W) * 0.06); text-align: center; white-space: nowrap;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  animation: introIn .35s ease-out both;
+}
+.roundintro .t { font-size: calc(var(--W) * 0.085); font-weight: bold; letter-spacing: .06em; line-height: 1.15; }
+.roundintro .t small { font-size: .55em; margin-left: .4em; color: #ffd54a; }
+.roundintro .s { font-size: calc(var(--W) * 0.035); color: #cfe8db; margin-top: 2px; }
+.roundintro.out { animation: introOut .3s ease-in both; }
+@keyframes introIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.8); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes introOut { to { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
+
+/* 一発・海底 */
+.seat .rstick.ipp::before {
+  content: '一発'; position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: calc(var(--W) * 0.01);
+  background: #ffd54a; color: #3a2a00; font-weight: bold; border-radius: 99px; padding: 0 .5em; white-space: nowrap;
+  font-size: calc(var(--W) * 0.026); line-height: 1.5; animation: ippBlink 1.2s ease-in-out infinite alternate;
+}
+@keyframes ippBlink { from { opacity: 1; } to { opacity: .55; } }
+#center .sub.few { color: #ffb4a0; font-weight: bold; }
+#center .sub.last { background: #c62828; color: #fff; font-weight: bold; border-radius: 99px; padding: 0 .7em; display: inline-block; animation: ippBlink .8s ease-in-out infinite alternate; }
+
+/* ルールの選択 */
+#home .row.rules { align-items: flex-start; }
+#home .rulebtn {
+  font: inherit; text-align: left; flex: 1; margin-left: 10px; display: flex; align-items: center; gap: 8px; cursor: pointer;
+  background: rgba(255,255,255,.1); color: #fff; border: 1px solid #7fb79c; border-radius: 9px; padding: 6px 10px; font-size: 12.5px; line-height: 1.4;
+}
+#home .rulebtn span { flex: 1; }
+#home .rulebtn b { color: #ffd54a; white-space: nowrap; font-size: 13px; }
+.rulesel .row { justify-content: space-between; margin: 10px 0 2px; }
+.rulesel .desc { font-size: 12.5px; color: #555; margin: 0 0 6px; line-height: 1.45; }
+.dlg h2 small.multi { font-size: 13px; background: #c62828; color: #fff; border-radius: 99px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
+.dlg .note.pao { background: #fff1c9; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13.5px; }

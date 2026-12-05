@@ -150,24 +150,26 @@
   }
 
   // ───────── 点数 ─────────
-  function basePoints(han, fu, yakuman) {
+  // kiriage：切り上げ満貫（30符4翻・60符3翻を満貫にする）
+  function basePoints(han, fu, yakuman, kiriage) {
     if (yakuman) return 8000 * yakuman;
     if (han >= 13) return 8000;
     if (han >= 11) return 6000;
     if (han >= 8) return 4000;
     if (han >= 6) return 3000;
     const b = fu * Math.pow(2, han + 2);
-    if (han >= 5 || b >= 2000) return 2000;
+    if (han >= 5 || b >= 2000 || (kiriage && b === 1920)) return 2000;
     return b;
   }
 
-  function limitName(han, fu, yakuman) {
+  function limitName(han, fu, yakuman, kiriage) {
     if (yakuman) return yakuman >= 2 ? (yakuman + '倍役満') : '役満';
     if (han >= 13) return '数え役満';
     if (han >= 11) return '三倍満';
     if (han >= 8) return '倍満';
     if (han >= 6) return '跳満';
-    if (han >= 5 || fu * Math.pow(2, han + 2) >= 2000) return '満貫';
+    const b = fu * Math.pow(2, han + 2);
+    if (han >= 5 || b >= 2000 || (kiriage && b === 1920)) return '満貫';
     return '';
   }
 
@@ -214,7 +216,7 @@
   //  win: 和了牌の種類 / tsumo: ツモか
   //  seatWind, roundWind: 27-30
   //  riichi, doubleRiichi, ippatsu, haitei, houtei, rinshan, chankan, tenhou, chiihou
-  //  dora: ドラの種類の配列 / ura: 裏ドラの種類の配列 / aka: 赤ドラの枚数
+  //  dora: ドラの種類の配列 / ura: 裏ドラの種類の配列 / aka: 赤ドラの枚数 / kiriage: 切り上げ満貫
   // 戻り値: 最も高い解釈 {yaku:[[名前,翻]], han, fu, yakuman, base, limit} 役なしは null
   function evaluate(ctx) {
     const c = ctx.hand.slice();
@@ -260,7 +262,7 @@
         for (const d of ctx.ura || []) ura += all[d];
         list.push(['裏ドラ', ura]); han += ura;
       }
-      return { yaku: list, han, fu, yakuman: 0, base: basePoints(han, fu, 0), limit: limitName(han, fu, 0) };
+      return { yaku: list, han, fu, yakuman: 0, base: basePoints(han, fu, 0, ctx.kiriage), limit: limitName(han, fu, 0, ctx.kiriage) };
     }
 
     // 国士無双

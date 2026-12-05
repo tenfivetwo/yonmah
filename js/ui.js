@@ -8,7 +8,9 @@
 
   // ───────── 設定 ─────────
   const KEY = 'mj4-settings';
-  const DEFAULTS = { length: 'hanchan', aka: true, speed: 'normal', callConfirm: true, hint: true };
+  // ルールの選択：double ダブロン（false は頭ハネ）・pao 責任払い・nagashi 流し満貫・kiriage 切り上げ満貫
+  const DEFAULTS = { length: 'hanchan', aka: true, speed: 'normal', callConfirm: true, hint: true, sound: true,
+    double: false, pao: true, nagashi: true, kiriage: false };
   // 考えるふりの時間（ミリ秒・この範囲でランダム）と、鳴き・カンのあとの短い間
   const SPEED = {
     slow: { min: 2000, max: 7000, base: 900, deal: 380, wait: 1100 },
@@ -23,6 +25,75 @@
   let settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* 読めなければ既定 */ }
   const saveSettings = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* 保存できなくても続ける */ } };
+
+  // ───────── 音（音のファイルは使わず、その場で合成する） ─────────
+  const SFX = (() => {
+    let ctx = null, noiseBuf = null;
+    function ac() {
+      if (!settings.sound) return null;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) { try { ctx = new AC(); } catch (e) { return null; } }
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function noise(c) {
+      if (!noiseBuf) {
+        noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 0.3), c.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      return noiseBuf;
+    }
+    // 牌が当たる「カチッ」：短い雑音を帯域で絞り、硬い芯の音を重ねる
+    function clack(c, t, o = {}) {
+      const vol = o.vol ?? 0.5, freq = o.freq ?? 2400, dur = o.dur ?? 0.06, body = o.body ?? 1200;
+      const src = c.createBufferSource(); src.buffer = noise(c);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = o.q ?? 3;
+      const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(bp); bp.connect(g); g.connect(c.destination);
+      src.start(t); src.stop(t + dur + 0.02);
+      const osc = c.createOscillator(); osc.type = 'triangle';
+      osc.frequency.setValueAtTime(body, t); osc.frequency.exponentialRampToValueAtTime(body * 0.6, t + dur);
+      const g2 = c.createGain(); g2.gain.setValueAtTime(vol * 0.45, t); g2.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.8);
+      osc.connect(g2); g2.connect(c.destination);
+      osc.start(t); osc.stop(t + dur);
+    }
+    function tone(c, t, f, dur, vol, type = 'sine') {
+      const osc = c.createOscillator(); osc.type = type; osc.frequency.value = f;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g); g.connect(c.destination);
+      osc.start(t); osc.stop(t + dur + 0.02);
+    }
+    const SOUNDS = {
+      discard: (c, t) => { clack(c, t, { vol: 0.55 }); clack(c, t + 0.018, { vol: 0.22, freq: 3200, dur: 0.04 }); },
+      riichiDiscard: (c, t) => { clack(c, t, { vol: 0.95, freq: 1900, dur: 0.1, body: 850 }); clack(c, t + 0.02, { vol: 0.35 }); },
+      draw: (c, t) => clack(c, t, { vol: 0.16, freq: 3600, dur: 0.03, body: 1800 }),
+      deal: (c, t) => { for (let i = 0; i < 4; i++) clack(c, t + i * 0.035, { vol: 0.14, freq: 2700 + i * 160, dur: 0.03 }); },
+      // 点棒を置く「コトッ」
+      stick: (c, t) => { clack(c, t, { vol: 0.35, freq: 1100, q: 2, dur: 0.05, body: 650 }); tone(c, t, 480, 0.14, 0.3, 'triangle'); tone(c, t + 0.07, 720, 0.09, 0.12, 'triangle'); },
+      call: (c, t) => { clack(c, t, { vol: 0.5 }); clack(c, t + 0.09, { vol: 0.5, freq: 2600 }); clack(c, t + 0.16, { vol: 0.35 }); },
+      win: (c, t) => { [523, 659, 784, 1047].forEach((f, i) => tone(c, t + i * 0.09, f, 0.55, 0.16, 'triangle')); },
+      round: (c, t) => { tone(c, t, 392, 0.6, 0.11); tone(c, t + 0.13, 587, 0.75, 0.11); },
+      dice: (c, t) => { for (let i = 0; i < 7; i++) clack(c, t + i * 0.08 + Math.random() * 0.03, { vol: 0.18, freq: 1700 + Math.random() * 1600, dur: 0.03, body: 1500 }); },
+    };
+    return {
+      play(name) {
+        const c = ac();
+        if (!c || !SOUNDS[name]) return;
+        try { SOUNDS[name](c, c.currentTime + 0.01); } catch (e) { /* 鳴らせなくても続ける */ }
+      },
+      // iPhone は指で触れた瞬間に一度鳴らさないと、音が出せるようにならない
+      unlock() {
+        const c = ac();
+        if (!c || c.state === 'running' && unlocked) return;
+        try { const b = c.createBuffer(1, 1, 22050); const src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); unlocked = true; } catch (e) { /* 何もしない */ }
+      },
+    };
+  })();
+  let unlocked = false;
+  for (const ev of ['pointerdown', 'touchend', 'keydown']) document.addEventListener(ev, () => SFX.unlock(), { passive: true });
 
   let game = null;
   let selected = null; // スマホで1回目にタップした牌
@@ -234,6 +305,7 @@
     return d;
   }
   async function animateDice(box, dice, ms) {
+    SFX.play('dice');
     box.innerHTML = '';
     const row = el('div', 'dicerow');
     box.appendChild(row);
@@ -304,6 +376,8 @@
       rs.classList.add('on', 'drop');
       setTimeout(() => rs.classList.remove('drop'), 700);
     } else if (!p.riichi) rs.classList.remove('on', 'drop');
+    // 一発の間は、リーチ棒の横に「一発」
+    rs.classList.toggle('ipp', !!(game.inHand && p.riichi && p.ippatsu));
   }
 
   // 右上のドラ表示（7列）を、速さボタンの右の空きに収まる大きさにする
@@ -330,7 +404,12 @@
     const g = game;
     c.innerHTML = '';
     c.appendChild(el('div', 'rl', g.roundLabel()));
-    c.appendChild(el('div', 'sub', `残り ${g.wall ? g.wall.length : 0}`));
+    const left = g.wall ? g.wall.length : 0;
+    if (g.inHand && g.wall && !g.dealing && left === 0) {
+      // 最後のツモの番は海底、そのあとの打牌は河底
+      const cp = g.players[g.current];
+      c.appendChild(el('div', 'sub last', cp && cp.drawn != null ? '海底' : '河底'));
+    } else c.appendChild(el('div', 'sub' + (g.inHand && left <= 4 ? ' few' : ''), `残り ${left}`));
     // 本場と、前の局から持ち越した供託（リーチ中の人の棒はその人の前に出ているので除く）
     const riichiN = g.players.filter((q) => q.riichi).length;
     const carry = Math.max(0, g.sticks - riichiN);
@@ -626,6 +705,7 @@
   }
   async function winScene(g, info) {
     clearWinFx();
+    SFX.play('win');
     winMark = { winner: info.winner, loser: info.loser, winId: info.winId, tsumo: info.tsumo };
     render();
     const b = $('#board');
@@ -750,6 +830,7 @@
       setMsg('配牌中…');
     },
     async dealStep(g, seat, ids, kind) {
+      SFX.play(kind === 'four' ? 'deal' : 'draw');
       wallTake(kind);
       render();
       await view.delay(g.opts.dealMs || 200);
@@ -776,7 +857,23 @@
     thinking(seat) {
       if (seat !== 0) setMsg(`${game.players[seat].name}が考えています…`);
     },
+    // 局の始まり：「東2局 1本場」を卓の真ん中に大きく出す
+    async roundIntro(g) {
+      const d = el('div', 'roundintro', `<div class="t">${g.roundLabel()}${g.honba ? `<small>${g.honba}本場</small>` : ''}</div>` +
+        `<div class="s">親：${seatName(g, g.dealer)}</div>`);
+      $('#board').appendChild(d);
+      SFX.play('round');
+      await view.delay(Math.max(900, (g.opts.waitMs || 800) * 1.5));
+      d.classList.add('out');
+      await sleep(320);
+      d.remove();
+    },
+    sfx(name, seat) {
+      if (name === 'draw' && seat !== 0) return; // ツモの音は自分のときだけ
+      SFX.play(name);
+    },
     announce(seat, text) {
+      if (text === 'ポン' || text === 'チー' || text === 'カン') SFX.play('call');
       if (text === 'ロン' || text === 'ツモ') return; // 和了は winScene で大きく出す
       const c = $('#seat' + seat + ' .callout');
       if (!c) return;
@@ -928,7 +1025,7 @@
     const w = g.players[info.winner];
     const who = info.winner === 0 ? 'あなた' : w.name;
     const from = info.tsumo ? 'ツモ' : `ロン（${info.loser === 0 ? 'あなた' : g.players[info.loser].name}から）`;
-    c.appendChild(el('h2', '', `${info.label}　${who}の${from}`));
+    c.appendChild(el('h2', '', `${info.label}　${who}の${from}` + (info.multi ? '<small class="multi">ダブロン</small>' : '')));
     c.appendChild(handRow(info.hand, info.winId, info.melds, info.winner));
     const dr = el('div');
     dr.appendChild(doraRow('ドラ表示', info.dora));
@@ -946,6 +1043,11 @@
     if (info.honba) extra.push(`${info.honba}本場`);
     if (info.sticksTaken) extra.push(`供託${info.sticksTaken}本`);
     c.appendChild(el('div', 'total', `${head}　${pts}` + (extra.length ? `<small>＋${extra.join('・')}</small>` : '')));
+    if (info.pao != null) {
+      const py = w.pao ? w.pao.yaku : '役満';
+      c.appendChild(el('div', 'note pao', `パオ（責任払い）：${py}を確定させる牌を鳴かせた${seatName(g, info.pao)}が、` +
+        (info.tsumo ? '役満1つ分を全部払います。' : '役満1つ分の半分を払います。')));
+    }
     c.appendChild(scoreTable(g, info.deltas));
     return c;
   }
@@ -953,6 +1055,9 @@
   function drawContent(g, info) {
     const c = el('div');
     c.appendChild(el('h2', '', `${info.label}　${info.reason}`));
+    if (info.nagashi && info.nagashi.length) {
+      c.appendChild(el('div', 'note pao', `流し満貫：${info.nagashi.map((q) => seatName(g, q)).join('・')}（捨て牌がすべて么九牌。満貫のツモと同じ点数で、ノーテン罰符はなし）`));
+    }
     if (info.type === 'draw') {
       for (let q = 0; q < 4; q++) {
         const p = g.players[q];
@@ -981,7 +1086,7 @@
     c.appendChild(t);
     const myRank = g.ranking().indexOf(0) + 1;
     c.appendChild(el('div', 'note', myRank === 1 ? 'トップです。おめでとうございます！' : `あなたは${myRank}位でした。`));
-    c.appendChild(el('div', 'note small', `「次のゲーム」は同じ設定（${LENGTH_LABEL[settings.length]}・赤ドラ${settings.aka ? 'あり' : 'なし'}）で、相手を選び直して始めます。`));
+    c.appendChild(el('div', 'note small', `「次のゲーム」は同じルール（${LENGTH_LABEL[settings.length]}・${rulesSummary()}）で、相手を選び直して始めます。`));
     return c;
   }
 
@@ -1010,6 +1115,28 @@
     row('コンピュータの速さ', seg('speed', [['slow', 'ゆっくり（2〜7秒）'], ['normal', 'ふつう（1〜5秒）'], ['fast', 'はやい（1秒以内）']]));
     row('鳴きの確認', seg('callConfirm', [[true, 'する'], [false, 'しない（ロンだけ聞く）']]));
     row('ヒント表示', seg('hint', [[true, 'する'], [false, 'しない']]));
+    row('音', seg('sound', [[true, '出す'], [false, '出さない']]));
+  }
+
+  // ───────── ルールの選択 ─────────
+  function rulesSummary() {
+    return [settings.aka ? '赤あり' : '赤なし', settings.double ? 'ダブロン' : '頭ハネ', settings.pao ? 'パオあり' : 'パオなし',
+      settings.nagashi ? '流し満貫あり' : '流し満貫なし', settings.kiriage ? '切り上げあり' : '切り上げなし'].join('・');
+  }
+  function ruleSelectDialog() {
+    const c = el('div', 'rulesel');
+    c.appendChild(el('h2', '', 'ルールの選択'));
+    c.appendChild(el('div', 'note small', '打ち慣れたルールに合わせてください。対局の途中では変えられません。'));
+    const item = (label, node, desc) => {
+      const r = el('div', 'row'); r.appendChild(el('label', 'lab', label)); r.appendChild(node); c.appendChild(r);
+      c.appendChild(el('div', 'desc', desc));
+    };
+    item('赤ドラ', seg('aka', [[true, 'あり'], [false, 'なし']]), '各色の5に1枚ずつ。持っているとドラ1つ分。');
+    item('ロンが重なったら', seg('double', [[false, '頭ハネ'], [true, 'ダブロン']]), '頭ハネ：切った人から順番が近い人だけ和了。ダブロン：2人とも和了（3人なら流局）。本場と供託は近い人へ。');
+    item('パオ（責任払い）', seg('pao', [[true, 'あり'], [false, 'なし']]), '大三元の3つ目・大四喜の4つ目を鳴かせた人が、ツモなら役満を全部、ほかの人からのロンなら半分払う。');
+    item('流し満貫', seg('nagashi', [[true, 'あり'], [false, 'なし']]), '流局したとき、捨て牌がすべて么九牌（1・9・字牌）で、1枚も鳴かれていなければ満貫。');
+    item('切り上げ満貫', seg('kiriage', [[false, 'なし'], [true, 'あり']]), '30符4翻・60符3翻（7700点・11600点）を満貫（8000点・12000点）にする。');
+    return showDialog(c, [{ label: '決める', main: true }]);
   }
 
   // ───────── ホーム画面 ─────────
@@ -1055,7 +1182,7 @@
   function logWin(g, info) {
     const { pts, head } = winPoints(info);
     handLog.push({
-      t: 'win', label: info.label + honbaText(info.honba), tsumo: !!info.tsumo,
+      t: 'win', label: info.label + honbaText(g.honba), tsumo: !!info.tsumo, multi: !!info.multi, pao: info.pao != null ? nameOf(g, info.pao) : null,
       w: nameOf(g, info.winner), l: info.tsumo ? null : nameOf(g, info.loser),
       wMe: info.winner === 0, lMe: info.loser === 0,
       pts, head, yaku: info.result.yaku.map(([n, h]) => (/ドラ/.test(n) && h > 1 ? n + h : n)), gain: info.deltas[info.winner],
@@ -1065,6 +1192,7 @@
     handLog.push({
       t: info.type, label: info.label + honbaText(g.honba), reason: info.reason,
       tenpai: [0, 1, 2, 3].filter((q) => info.tenpai[q]).map((q) => nameOf(g, q)),
+      nagashi: (info.nagashi || []).map((q) => nameOf(g, q)),
     });
   }
 
@@ -1073,11 +1201,12 @@
     if (h.t === 'win') {
       if (h.lMe) d.classList.add('lose');
       else if (h.wMe) d.classList.add('win');
-      const what = h.tsumo ? `<b>${h.w}</b> のツモ` : `<b>${h.l}</b> → <b>${h.w}</b> に振り込み`;
+      const what = (h.tsumo ? `<b>${h.w}</b> のツモ` : `<b>${h.l}</b> → <b>${h.w}</b> に振り込み`) + (h.multi ? '（ダブロン）' : '') + (h.pao ? `（パオ：${h.pao}）` : '');
       d.innerHTML = `<span class="lb">${h.label}</span><span class="wh">${what}</span><span class="pt">${h.pts}</span>` +
         `<small>${h.head}　${h.yaku.join('・')}</small>`;
     } else {
-      const what = h.t === 'draw' ? `流局（テンパイ：${h.tenpai.length ? h.tenpai.join('・') : 'なし'}）` : `途中流局（${h.reason}）`;
+      const what = h.nagashi && h.nagashi.length ? `流し満貫（${h.nagashi.join('・')}）`
+        : h.t === 'draw' ? `流局（テンパイ：${h.tenpai.length ? h.tenpai.join('・') : 'なし'}）` : `途中流局（${h.reason}）`;
       d.innerHTML = `<span class="lb">${h.label}</span><span class="wh">${what}</span>`;
     }
     return d;
@@ -1149,7 +1278,12 @@
     const card = el('div', 'card');
     const row = (label, node) => { const r = el('div', 'row'); r.appendChild(el('span', 'lab', label)); r.appendChild(node); card.appendChild(r); };
     row('対局の長さ', seg('length', [['tonpuu', '東風戦'], ['hanchan', '半荘戦']]));
-    row('赤ドラ', seg('aka', [[true, 'あり'], [false, 'なし']]));
+    const rr = el('div', 'row rules');
+    rr.appendChild(el('span', 'lab', 'ルール'));
+    const rb = el('button', 'rulebtn', `<span>${rulesSummary()}</span><b>変える ▸</b>`);
+    rb.addEventListener('click', () => ruleSelectDialog().then(showHome));
+    rr.appendChild(rb);
+    card.appendChild(rr);
     inner.appendChild(card);
 
     const go = el('button', 'go', '対局をはじめる');
@@ -1211,10 +1345,14 @@
       '0点未満になった人が出たら、その時点で終わり（トビ）。',
       'オーラスで親がトップのまま和了・テンパイしたら、そこで終わり。',
       '喰いタンあり・後付けあり。赤ドラは各色の5に1枚ずつ（設定で外せます）。',
-      'ロンが重なったときは、切った人から順番が近い人だけが和了（頭ハネ）。',
+      settings.double ? 'ロンが重なったときは2人とも和了（ダブロン）。3人なら流局（三家和）。本場と供託は切った人から近い人へ。'
+        : 'ロンが重なったときは、切った人から順番が近い人だけが和了（頭ハネ）。',
+      settings.pao ? 'パオあり：大三元の3つ目・大四喜の4つ目を鳴かせた人が責任払い（ツモは全額、他の人からのロンは半分）。' : 'パオ（責任払い）はなし。',
+      settings.nagashi ? '流し満貫あり：流局時に捨て牌がすべて么九牌で鳴かれていなければ満貫（ノーテン罰符はなし）。' : '流し満貫はなし。',
+      settings.kiriage ? '切り上げ満貫あり：30符4翻・60符3翻は満貫。' : '切り上げ満貫はなし（30符4翻は7700点）。',
       'リーチ後は自動でツモ切り。リーチ後の暗槓はできません。',
       '途中流局：九種九牌（宣言したとき）・四風連打・四家立直・四開槓。',
-      '数え役満あり。役満の重なりは足し算。切り上げ満貫・流し満貫はなし。',
+      '数え役満あり。役満の重なりは足し算。ダブル役満はなし。ルールはホーム画面の「ルール」で選べます。',
       '流局のときの供託は次へ持ち越し、最後に残った分はトップが受け取ります。',
     ].map((x) => `<li>${x}</li>`).join('')));
     return showDialog(c, [{ label: '閉じる', main: true }]);
@@ -1274,7 +1412,8 @@
     opponents = window.MJAI.pickOpponents();
     handLog = [];
     game = new Game({
-      length: settings.length, aka: settings.aka, ...speedOpts(), onSetup: window.__onSetup,
+      length: settings.length, aka: settings.aka, double: settings.double, pao: settings.pao, nagashi: settings.nagashi, kiriage: settings.kiriage,
+      ...speedOpts(), onSetup: window.__onSetup,
       names: ['あなた'].concat(opponents.map((o) => o.name)), styles: [null].concat(opponents.map((o) => o.style)),
     }, agents, view);
     window.__game = game; // 確認用
