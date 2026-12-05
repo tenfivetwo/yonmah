@@ -2,7 +2,7 @@
 html, body { margin: 0; height: 100%; }
 :root { --w: 30px; --sat: env(safe-area-inset-top); }
 /* ホーム画面から開いたとき（全画面）は、iPhone が画面の上の端をぼかすので、上のボタンを少し下げる */
-@media (display-mode: standalone) and (orientation: portrait) { :root { --sat: calc(env(safe-area-inset-top) + 16px); } }
+@media (display-mode: standalone) and (orientation: portrait) { :root { --sat: calc(env(safe-area-inset-top) + 28px); } }
 body {
   background: #0d2b20;
   color: #f2efe4;
