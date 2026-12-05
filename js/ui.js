@@ -801,8 +801,10 @@
       return showDialog(drawContent(g, info), [{ label: '次へ', main: true }], { movable: true });
     },
     async showEnd(g, info) {
-      const v = await showDialog(endContent(g, info), [{ label: 'もう一度', main: true, value: 'again' }, { label: '閉じる', value: 'close' }], { movable: true });
-      if (v === 'again') startDialog();
+      addRecord(g);
+      const v = await showDialog(endContent(g, info), [{ label: '次のゲーム', main: true, value: 'next' }, { label: 'ホームに戻る', value: 'home' }], { movable: true });
+      if (v === 'next') startGame();
+      else showHome();
     },
   };
 
@@ -982,6 +984,7 @@
     c.appendChild(t);
     const myRank = g.ranking().indexOf(0) + 1;
     c.appendChild(el('div', 'note', myRank === 1 ? 'トップです。おめでとうございます！' : `あなたは${myRank}位でした。`));
+    c.appendChild(el('div', 'note small', `「次のゲーム」は同じ設定（${LENGTH_LABEL[settings.length]}・赤ドラ${settings.aka ? 'あり' : 'なし'}）で、相手を選び直して始めます。`));
     return c;
   }
 
@@ -1012,17 +1015,78 @@
     row('ヒント表示', seg('hint', [[true, 'する'], [false, 'しない']]));
   }
 
-  function startDialog() {
+  // ───────── ホーム画面 ─────────
+  const LENGTH_LABEL = { tonpuu: '東風戦', hanchan: '半荘戦' };
+  const RKEY = 'mj4-record';
+  function loadRecord() {
+    try { return Object.assign({ games: 0, ranks: [0, 0, 0, 0] }, JSON.parse(localStorage.getItem(RKEY) || '{}')); } catch (e) { return { games: 0, ranks: [0, 0, 0, 0] }; }
+  }
+  function addRecord(g) {
+    const r = loadRecord();
+    r.games++;
+    r.ranks[g.ranking().indexOf(0)]++;
+    try { localStorage.setItem(RKEY, JSON.stringify(r)); } catch (e) { /* 保存できなくても続ける */ }
+  }
+
+  function showHome() {
+    closeDialog();
+    let h = $('#home');
+    if (!h) { h = el('div'); h.id = 'home'; document.body.appendChild(h); }
+    h.innerHTML = '';
+    const inner = el('div', 'hin');
+    // 飾りの牌（東南西北）
+    const deco = el('div', 'deco');
+    [27, 28, 29, 30].forEach((k) => deco.appendChild(tileEl(k * 4)));
+    inner.appendChild(deco);
+    inner.appendChild(el('h1', '', '4人打ち麻雀'));
+    inner.appendChild(el('div', 'sub', 'あなた＋コンピュータ3人で打つリーチ麻雀'));
+
+    const card = el('div', 'card');
+    const row = (label, node) => { const r = el('div', 'row'); r.appendChild(el('span', 'lab', label)); r.appendChild(node); card.appendChild(r); };
+    row('対局の長さ', seg('length', [['tonpuu', '東風戦'], ['hanchan', '半荘戦']]));
+    row('赤ドラ', seg('aka', [[true, 'あり'], [false, 'なし']]));
+    inner.appendChild(card);
+
+    const go = el('button', 'go', '対局をはじめる');
+    go.addEventListener('click', () => { h.hidden = true; startGame(); });
+    inner.appendChild(go);
+
+    const sub = el('div', 'subbtns');
+    const btn = (label, fn) => { const b = el('button', '', label); b.addEventListener('click', fn); sub.appendChild(b); };
+    btn('ルール', () => rulesDialog());
+    btn('打ち手の紹介', () => playersDialog());
+    btn('設定', () => homeSettingsDialog());
+    inner.appendChild(sub);
+
+    const r = loadRecord();
+    if (r.games > 0) {
+      const avg = r.ranks.reduce((a, n, i) => a + n * (i + 1), 0) / r.games;
+      inner.appendChild(el('div', 'record',
+        `これまで ${r.games}回　` + r.ranks.map((n, i) => `${i + 1}位 ${n}`).join('・') + `　平均 ${avg.toFixed(2)}位`));
+    }
+    inner.appendChild(el('div', 'copy', '© 2026 tenfivetwo. All rights reserved.'));
+    h.appendChild(inner);
+    h.hidden = false;
+    document.body.classList.add('athome');
+  }
+
+  function playersDialog() {
     const c = el('div');
-    c.appendChild(el('h2', '', '4人打ち麻雀'));
-    c.appendChild(el('div', 'note', 'あなた＋コンピュータ3人で打つリーチ麻雀です。'));
-    settingsRows(c, false);
-    const p = showDialog(c, [{ label: '対局開始', main: true, value: 'start' }, { label: 'ルール', value: 'rules' }]);
-    $('#dialog .dlg').appendChild(el('div', 'copy', '© 2026 tenfivetwo. All rights reserved.'));
-    p.then((v) => {
-      if (v === 'rules') rulesDialog().then(startDialog);
-      else startGame();
-    });
+    c.appendChild(el('h2', '', '打ち手の紹介'));
+    c.appendChild(el('div', 'note', '8人の中から、対局ごとに3人が相手になります。座る席もばらばらです。'));
+    const box = el('div', 'lineup all');
+    for (const o of window.MJAI.CHARACTERS) {
+      box.appendChild(el('div', 'who', `<span class="nm">${o.name}</span><span class="tt">${o.title}</span><small>${o.desc}</small>`));
+    }
+    c.appendChild(box);
+    return showDialog(c, [{ label: '閉じる', main: true }]);
+  }
+
+  function homeSettingsDialog() {
+    const c = el('div');
+    c.appendChild(el('h2', '', '設定'));
+    settingsRows(c, true);
+    return showDialog(c, [{ label: '閉じる', main: true }]).then(() => applySpeed());
   }
 
   function rulesDialog() {
@@ -1068,12 +1132,12 @@
     c.appendChild(el('h2', '', 'メニュー'));
     if (game && opponents.length) c.appendChild(lineupBox());
     settingsRows(c, true);
-    showDialog(c, [{ label: '続ける', main: true, value: 'close' }, { label: 'ルール', value: 'rules' }, { label: 'はじめからやり直す', value: 'restart' }]).then((v) => {
+    showDialog(c, [{ label: '続ける', main: true, value: 'close' }, { label: 'ルール', value: 'rules' }, { label: 'ホームに戻る', value: 'restart' }]).then((v) => {
       applySpeed();
       if (v === 'rules') rulesDialog().then(() => { menuOpen = false; });
       else if (v === 'restart') {
-        showDialog(el('div', 'note', '今の対局をやめて、はじめからにしますか？'),
-          [{ label: 'はじめからにする', main: true, value: 'yes' }, { label: 'やめない', value: 'no' }])
+        showDialog(el('div', 'note', '今の対局をやめて、ホームに戻りますか？（この対局は成績に入りません）'),
+          [{ label: 'ホームに戻る', main: true, value: 'yes' }, { label: 'やめない', value: 'no' }])
           .then((a) => { if (a === 'yes') location.reload(); else menuOpen = false; });
       } else menuOpen = false;
     });
@@ -1095,6 +1159,9 @@
   renderSpeedBtn();
 
   async function startGame() {
+    const h = $('#home');
+    if (h) h.hidden = true;
+    document.body.classList.remove('athome');
     buildBoard();
     const agents = [human, new CpuAgent(), new CpuAgent(), new CpuAgent()];
     // 相手は対局ごとに 8人から3人。座る席もばらばら
@@ -1110,5 +1177,5 @@
 
   layout();
   buildBoard();
-  startDialog();
+  showHome();
 })();
