@@ -159,7 +159,7 @@ body {
 #overlay[hidden] { display: none; }
 #dialog {
   background: #f7f3e6; color: #222; border-radius: 14px; padding: 18px 18px 14px;
-  max-width: 560px; width: 100%; max-height: 100%; overflow: auto;
+  max-width: 560px; width: 100%; min-width: 0; max-height: 100%; overflow: auto;
   box-shadow: 0 10px 30px rgba(0,0,0,.5);
 }
 .dlg h2 { margin: 0 0 10px; font-size: 22px; text-align: center; }
@@ -517,3 +517,10 @@ body.land #msgrow {
 .rulesel .desc { font-size: 12.5px; color: #555; margin: 0 0 6px; line-height: 1.45; }
 .dlg h2 small.multi { font-size: 13px; background: #c62828; color: #fff; border-radius: 99px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
 .dlg .note.pao { background: #fff1c9; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13.5px; }
+/* 和了った手（大きく） */
+.dlg .hand.big { flex-direction: column; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.dlg .hand.big .hrow { display: flex; align-items: flex-end; justify-content: center; flex-wrap: nowrap; }
+.dlg .hand.big .gap { width: calc(var(--w) * 0.35); }
+.dlg .hand.big .meld { margin-left: calc(var(--w) * 0.3); }
+.dlg .hand.big .hrow > .meld:first-child { margin-left: 0; }
+.dlg .hand.big .tile.agari { box-shadow: 0 0 0 3px #ffd54a, 0 calc(var(--w) * 0.06) 0 #c3b27f; }

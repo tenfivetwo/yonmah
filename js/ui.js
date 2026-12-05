@@ -1021,6 +1021,49 @@
     return h;
   }
 
+  // 和了った手を大きく出す。1列に収まらなければ「手の内｜鳴き」、さらに「手の内を2段｜鳴き」と段を増やして牌を大きくする
+  function bigHand(ids, winId, melds, seat) {
+    const tiles = sortIds(ids);
+    const meldU = (m) => (m.type === 'ankan' ? 4 : m.type === 'minkan' ? 4.4 : 3.4) + 0.3;
+    const mU = melds.reduce((a, m) => a + meldU(m), 0);
+    const winU = winId != null ? 1.4 : 0;
+    const avail = Math.min(560, window.innerWidth - 20) - 40; // ダイアログの内側の幅
+    const half = Math.ceil(tiles.length / 2);
+    const plans = [
+      [{ t: tiles, win: true, m: melds, u: tiles.length + winU + mU }],
+      [{ t: tiles, win: true, u: tiles.length + winU }, { m: melds, u: mU }],
+      [{ t: tiles.slice(0, half), u: half }, { t: tiles.slice(half), win: true, u: tiles.length - half + winU }, { m: melds, u: mU }],
+    ];
+    let plan = plans[plans.length - 1], w = 0;
+    for (const pl of plans) {
+      const rows = pl.filter((r) => r.u > 0);
+      const ww = Math.min(46, Math.floor(avail / Math.max(...rows.map((r) => r.u)) - 1));
+      // 横向き（高さが足りない）は段を増やすより1列を優先する
+      if (ww >= (window.innerHeight < 560 ? 28 : 34) || pl === plans[plans.length - 1]) { plan = rows; w = ww; break; }
+    }
+    const h = el('div', 'hand big');
+    h.style.setProperty('--w', w + 'px');
+    for (const r of plan) {
+      const row = el('div', 'hrow');
+      for (const id of r.t || []) row.appendChild(tileEl(id));
+      if (r.win && winId != null) { row.appendChild(el('div', 'gap')); row.appendChild(tileEl(winId, { cls: 'agari' })); }
+      for (const m of r.m || []) row.appendChild(meldEl(m, seat));
+      h.appendChild(row);
+    }
+    // 画面に出たら実際の幅を測り、はみ出す段があれば縮める
+    const fit = () => {
+      if (!h.isConnected) return;
+      const box = h.clientWidth;
+      const widest = Math.max(...[...h.children].map((r) => r.scrollWidth));
+      if (box > 0 && widest > box) {
+        w = Math.max(18, Math.floor(w * box / widest) - 1);
+        h.style.setProperty('--w', w + 'px');
+      }
+    };
+    requestAnimationFrame(() => { fit(); requestAnimationFrame(fit); });
+    return h;
+  }
+
   function doraRow(label, ids) {
     const r = el('div', 'dorarow');
     r.appendChild(el('span', '', label));
@@ -1036,7 +1079,7 @@
     const who = info.winner === 0 ? 'あなた' : w.name;
     const from = info.tsumo ? 'ツモ' : `ロン（${info.loser === 0 ? 'あなた' : g.players[info.loser].name}から）`;
     c.appendChild(el('h2', '', `${info.label}　${who}の${from}` + (info.multi ? '<small class="multi">ダブロン</small>' : '')));
-    c.appendChild(handRow(info.hand, info.winId, info.melds, info.winner));
+    c.appendChild(bigHand(info.hand, info.winId, info.melds, info.winner));
     const dr = el('div');
     dr.appendChild(doraRow('ドラ表示', info.dora));
     if (info.ura) dr.appendChild(doraRow('裏ドラ表示', info.ura));
