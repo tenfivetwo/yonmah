@@ -67,8 +67,8 @@
       osc.start(t); osc.stop(t + dur + 0.02);
     }
     const SOUNDS = {
-      discard: (c, t) => { clack(c, t, { vol: 0.55 }); clack(c, t + 0.018, { vol: 0.22, freq: 3200, dur: 0.04 }); },
-      riichiDiscard: (c, t) => { clack(c, t, { vol: 0.95, freq: 1900, dur: 0.1, body: 850 }); clack(c, t + 0.02, { vol: 0.35 }); },
+      discard: (c, t) => { clack(c, t, { vol: 0.55, freq: 1950, body: 980 }); clack(c, t + 0.018, { vol: 0.22, freq: 2600, dur: 0.04 }); },
+      riichiDiscard: (c, t) => { clack(c, t, { vol: 0.95, freq: 1600, dur: 0.1, body: 720 }); clack(c, t + 0.02, { vol: 0.35, freq: 1950, body: 980 }); },
       draw: (c, t) => clack(c, t, { vol: 0.16, freq: 3600, dur: 0.03, body: 1800 }),
       deal: (c, t) => { for (let i = 0; i < 4; i++) clack(c, t + i * 0.035, { vol: 0.14, freq: 2700 + i * 160, dur: 0.03 }); },
       // 点棒を置く「コトッ」
@@ -406,8 +406,8 @@
     const c = $('#center');
     const g = game;
     c.innerHTML = '';
-    c.appendChild(el('div', 'rl', g.roundLabel()));
-    if (isAllLast(g)) c.appendChild(el('div', 'sub olast', 'オーラス'));
+    // オーラスは局の名前の代わりに「オーラス」と赤く出す（真ん中が狭いので行を増やさない）
+    c.appendChild(isAllLast(g) ? el('div', 'rl olast', 'オーラス') : el('div', 'rl', g.roundLabel()));
     const left = g.wall ? g.wall.length : 0;
     if (g.inHand && g.wall && !g.dealing && left === 0) {
       // 最後のツモの番は海底、そのあとの打牌は河底
@@ -420,7 +420,7 @@
     if (g.honba || carry) {
       const r = el('div', 'sub sticks');
       if (g.honba) r.appendChild(el('span', '', `${g.honba}本場`));
-      if (carry) r.appendChild(el('span', '', `<i class="kst"></i>×${carry}`));
+      if (carry) r.appendChild(el('span', '', `<i class="kst"></i>${carry}`));
       c.appendChild(r);
     }
     // ドラ表示牌は真ん中だと小さすぎるので、画面の右上に大きく出す（山の上でもめくられている）
@@ -626,7 +626,9 @@
           setMsg('リーチ中（自動でツモ切り）');
           setButtons([]);
           render();
-          setTimeout(() => { if (this.state && this.state.o === o) done({ type: 'discard', id: p.drawn }); }, Math.max(450, g.opts.cpuDelay));
+          // 河を大きく見ている間・メニューの間は待つ
+          const auto = () => { if (menuOpen || riverOpen) return setTimeout(auto, 200); if (this.state && this.state.o === o) done({ type: 'discard', id: p.drawn }); };
+          setTimeout(auto, Math.max(450, g.opts.cpuDelay));
           return;
         }
         this.showTurnButtons(g, seat);
@@ -764,7 +766,7 @@
       fx.addEventListener('pointerdown', () => { clearTimeout(t); r(); }, { once: true });
     });
     fx.classList.add('done', 'show');
-    while (menuOpen) await sleep(200);
+    while (menuOpen || riverOpen) await sleep(200);
   }
 
   // ───────── 画面への知らせ ─────────
@@ -890,7 +892,7 @@
     // メニューを開いている間は進めない
     async delay(ms) {
       await new Promise((r) => setTimeout(r, ms));
-      while (menuOpen) await new Promise((r) => setTimeout(r, 200));
+      while (menuOpen || riverOpen) await new Promise((r) => setTimeout(r, 200));
     },
     async showWin(g, info) {
       logWin(g, info);
@@ -1445,7 +1447,80 @@
       } else menuOpen = false;
     });
   }
-  $('#menuBtn').addEventListener('click', () => { if ($('#overlay').hidden && !peeking) menuDialog(); });
+  $('#menuBtn').addEventListener('click', () => { if ($('#overlay').hidden && !peeking && !riverOpen) menuDialog(); });
+
+  // ───────── 河を大きく見る ─────────
+  // 卓の河をタップすると、その人の捨て牌を切った順に大きく並べる（鳴かれた牌も薄く入れる）。開いている間は対局を止める
+  let riverOpen = false;
+  function riverBox(seat, per) {
+    const g = game, p = g.players[seat];
+    const c = el('div', 'rvbox');
+    const tabs = el('div', 'rvtabs');
+    for (let q = 0; q < 4; q++) {
+      const b = el('button', q === seat ? 'on' : '', `${POS[q]}${q ? `<small>${g.players[q].name}</small>` : ''}`);
+      b.addEventListener('click', (e) => { e.stopPropagation(); showRiver(q); });
+      tabs.appendChild(b);
+    }
+    c.appendChild(tabs);
+    const n = p.discards.length, nc = p.discards.filter((d) => d.called).length;
+    c.appendChild(el('div', 'rvhead', `${g.seatWindName(seat)}　${seat ? p.name : 'あなた'}　捨て牌 ${n}枚` +
+      (nc ? `（鳴かれた ${nc}枚）` : '') + (p.riichi ? '　<b class="rvri">リーチ</b>' : '')));
+    const list = el('div', 'rvlist');
+    if (!n) list.appendChild(el('div', 'rvnone', 'まだ捨て牌はありません'));
+    let row = null;
+    p.discards.forEach((d, i) => {
+      if (i % per === 0) { row = el('div', 'rvrow'); list.appendChild(row); }
+      const cell = el('div', 'rvcell' + (d.tsumogiri ? ' tg' : '') + (d.called ? ' called' : ''));
+      cell.appendChild(tileEl(d.id, { yoko: d.riichi }));
+      cell.appendChild(el('span', 'rvmark', d.called ? '鳴' : d.tsumogiri ? '・' : ''));
+      row.appendChild(cell);
+    });
+    c.appendChild(list);
+    if (p.melds.length) {
+      const m = el('div', 'rvmelds');
+      m.appendChild(el('span', 'lab', '鳴き'));
+      for (const x of p.melds) m.appendChild(meldEl(x, seat));
+      c.appendChild(m);
+    }
+    c.appendChild(el('div', 'rvnote', '横向き＝リーチの宣言牌　・＝ツモ切り　鳴＝鳴かれた牌（卓の河にはない）'));
+    const close = el('button', 'rvclose', '閉じる');
+    c.appendChild(close);
+    return c;
+  }
+  function showRiver(seat) {
+    if (!game || !game.players[seat] || !game.players[seat].discards) return;
+    let pop = $('#riverpop');
+    if (!pop) {
+      pop = el('div');
+      pop.id = 'riverpop';
+      pop.addEventListener('click', (e) => {
+        if (e.target === pop || e.target.closest('.rvclose')) { pop.hidden = true; riverOpen = false; }
+      });
+      document.body.appendChild(pop);
+    }
+    // 1段の枚数は、縦長の画面は6枚（ふつうの河と同じ）、横長で6枚だと小さくなるときは9枚。
+    // 牌の大きさは、18枚が入る段数と、タブ・見出し・注意書き・閉じる（約190px）と鳴きの段を除いた高さで決める
+    const { w: aw, h: ah } = viewSize();
+    const restH = ah - 190 - (game.players[seat].melds.length ? 50 : 0);
+    const n = Math.max(18, game.players[seat].discards.length);
+    const size = (per) => Math.max(22, Math.min(50, Math.floor((Math.min(aw - 20, 700) - 48) / (per + 0.9)),
+      Math.floor((restH / Math.ceil(n / per) - 18) / 1.42)));
+    const per = size(9) > size(6) + 2 ? 9 : 6;
+    const w = size(per);
+    pop.style.setProperty('--w', w + 'px');
+    pop.style.setProperty('--per', per);
+    pop.style.setProperty('--mw', Math.round(w * 0.72) + 'px');
+    pop.innerHTML = '';
+    pop.appendChild(riverBox(seat, per));
+    pop.hidden = false;
+    riverOpen = true;
+  }
+  $('#board').addEventListener('click', (e) => {
+    const pond = e.target.closest('.pond');
+    if (!pond || !game || !game.players[0].hand) return;
+    if (!$('#overlay').hidden && !peeking) return;
+    showRiver(+pond.parentElement.id.replace('seat', ''));
+  });
 
   function applySpeed() { if (game) Object.assign(game.opts, speedOpts()); renderHint(); renderSpeedBtn(); }
 

@@ -35,12 +35,13 @@ body {
   border-radius: 10px;
   box-shadow: inset 0 0 0 3px #0f3d2b, 0 4px 14px rgba(0,0,0,.4);
   flex: none;
-  --tp: calc(var(--W) * 0.06);
+  --tp: calc(var(--W) * 0.0665);
   --to: calc(var(--W) * 0.039);
   --td: calc(var(--W) * 0.032);
 }
 .seat { position: absolute; inset: 0; pointer-events: none; }
-.seat .pond { position: absolute; left: 36%; top: 64.3%; width: 42%; --w: var(--tp); z-index: 2; }
+/* 河：真ん中の四角（37%〜63%）のすぐ外から。3段（18枚）の下の端が山の縁に少しかかる大きさ */
+.seat .pond { position: absolute; left: 37%; top: 63.2%; width: 46%; --w: var(--tp); z-index: 2; pointer-events: auto; cursor: pointer; }
 .seat .pond .row { display: flex; align-items: flex-end; height: calc(var(--w) * 1.38); }
 .seat .ohand {
   position: absolute; left: 6.5%; right: 6.5%; bottom: 0.6%;
@@ -50,9 +51,9 @@ body {
 .seat .omelds { gap: calc(var(--w) * 0.25); }
 .seat .otiles .drawn { margin-left: calc(var(--w) * 0.35); }
 .seat .plabel {
-  position: absolute; left: 36%; width: 28%; top: 57.6%; height: 4.8%;
-  display: flex; align-items: center; justify-content: center; gap: .35em;
-  font-size: calc(var(--W) * 0.027); font-weight: bold; color: #cfe3d8; white-space: nowrap;
+  position: absolute; left: 37%; width: 26%; top: 57.4%; height: 4%;
+  display: flex; align-items: center; justify-content: center; gap: .3em;
+  font-size: calc(var(--W) * 0.0245); font-weight: bold; color: #cfe3d8; white-space: nowrap;
 }
 .seat .plabel .wind {
   display: inline-flex; align-items: center; justify-content: center;
@@ -78,10 +79,10 @@ body {
 }
 
 #center {
-  position: absolute; left: 36%; top: 36%; width: 28%; height: 28%;
+  position: absolute; left: 37%; top: 37%; width: 26%; height: 26%;
   background: #0f2f24; border-radius: 8%; border: 2px solid #2d5a48;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2%;
-  font-size: calc(var(--W) * 0.026);
+  font-size: calc(var(--W) * 0.024);
 }
 #center .rl { font-size: 1.4em; font-weight: bold; color: #fff; }
 #center .sub { color: #b9d2c6; }
@@ -196,8 +197,8 @@ body {
 
 /* ───── 山 ───── */
 .seat .wrow {
-  position: absolute; left: 20%; width: 60%; top: 89.3%;
-  display: flex; justify-content: center; --w: calc(var(--W) * 0.0275);
+  position: absolute; left: 20%; width: 60%; top: 89.8%;
+  display: flex; justify-content: center; --w: calc(var(--W) * 0.025);
   transition: opacity .5s;
 }
 .seat .wrow.fade { opacity: 0; }
@@ -323,7 +324,7 @@ body.land #msgrow {
 
 /* ───── リーチ棒（リーチした人の河の前）と供託 ───── */
 .seat .rstick {
-  position: absolute; left: 39%; width: 22%; top: 62.5%; height: 1.5%; z-index: 3; display: none;
+  position: absolute; left: 40%; width: 20%; top: 61.6%; height: 1.3%; z-index: 3; display: none;
   border-radius: 99px; background: linear-gradient(#fff, #e6e0d0); box-shadow: 0 1px 2px rgba(0, 0, 0, .55);
 }
 .seat .rstick::after {
@@ -338,9 +339,9 @@ body.land #msgrow {
   to { transform: none; opacity: 1; }
 }
 #center .sub { font-size: .9em; }
-#center .sticks { display: flex; gap: .6em; align-items: center; }
+#center .sticks { display: flex; gap: .5em; align-items: center; }
 #center .kst {
-  display: inline-block; width: 2.2em; height: .42em; margin-right: .15em; vertical-align: middle;
+  display: inline-block; width: 1.8em; height: .42em; margin-right: .2em; vertical-align: middle;
   border-radius: 99px; background: #fff; position: relative;
 }
 #center .kst::after { content: ""; position: absolute; left: 50%; top: 50%; width: .32em; height: .32em; margin: -.16em; border-radius: 50%; background: #d32f2f; }
@@ -526,7 +527,43 @@ body.land #msgrow {
 .dlg .hand.big .tile.agari { box-shadow: 0 0 0 3px #ffd54a, 0 calc(var(--w) * 0.06) 0 #c3b27f; }
 /* オーラス */
 .roundintro .ol { display: inline-block; background: #c62828; color: #fff; font-weight: bold; border-radius: 99px; padding: 0 .9em; font-size: calc(var(--W) * 0.04); letter-spacing: .1em; margin-bottom: 2px; }
-#center .sub.olast { color: #ff8a80; font-weight: bold; letter-spacing: .1em; }
+#center .rl.olast { color: #ff8a80; letter-spacing: .05em; }
 /* 盤面を見る間は「ロン」「ツモ」の文字と帯を消し、矢印も薄くして河を見せる */
 body.peeking #winfx .word, body.peeking #winfx .banner { display: none; }
 body.peeking #winfx svg { opacity: .55; }
+
+/* ───── 河を大きく見る（卓の河をタップ） ───── */
+#riverpop {
+  position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, .5);
+  display: flex; align-items: center; justify-content: center; padding: 10px;
+}
+#riverpop[hidden] { display: none; }
+#riverpop .rvbox {
+  background: #f6f1e1; color: #222; border-radius: 14px; padding: 10px 12px 12px;
+  width: calc(var(--w) * (var(--per, 6) + 0.6) + 44px); min-width: min(300px, 100%); max-width: 100%; max-height: 100%; overflow: auto; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+#riverpop .rvtabs { display: flex; gap: 4px; width: 100%; }
+#riverpop .rvtabs button {
+  flex: 1; min-width: 0; padding: 5px 2px; border-radius: 8px; border: 1px solid #b7ad93;
+  background: #fff; color: #333; font: inherit; font-size: 14px; font-weight: bold; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.2;
+}
+#riverpop .rvtabs button small { font-size: 11px; font-weight: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#riverpop .rvtabs button.on { background: #1b6446; border-color: #1b6446; color: #fff; }
+#riverpop .rvhead { font-size: 14px; font-weight: bold; color: #3b5a4c; }
+#riverpop .rvri { background: #c62828; color: #fff; border-radius: 99px; padding: 0 8px; font-size: 12px; }
+#riverpop .rvlist { display: flex; flex-direction: column; gap: 4px; align-self: stretch; align-items: flex-start; padding: 0 2px; }
+#riverpop .rvrow { display: flex; align-items: flex-end; gap: 2px; }
+#riverpop .rvcell { display: flex; flex-direction: column; align-items: center; }
+#riverpop .rvcell .tile { margin: 0; }
+#riverpop .rvcell.called .tile { opacity: .45; }
+#riverpop .rvmark { height: 14px; font-size: 12px; line-height: 14px; color: #8a6d1f; font-weight: bold; }
+#riverpop .rvcell.tg .rvmark { font-size: 18px; }
+#riverpop .rvnone { font-size: 14px; color: #777; padding: 12px 0; }
+#riverpop .rvmelds { display: flex; align-items: flex-end; gap: 6px; --w: var(--mw); font-size: 13px; color: #555; }
+#riverpop .rvnote { font-size: 11.5px; color: #6b6551; text-align: center; align-self: stretch; width: 0; min-width: 100%; }
+#riverpop .rvclose {
+  padding: 8px 28px; border-radius: 9px; border: 0; background: #1b6446; color: #fff;
+  font: inherit; font-size: 15px; font-weight: bold; box-shadow: 0 3px 0 #0e3a28; cursor: pointer;
+}
