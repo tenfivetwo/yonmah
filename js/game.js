@@ -159,6 +159,8 @@
       this.doraShown = 1;
       this.noCalls = true;
       this.discardLog = [];
+      // 見直し用の記録：打牌ごとに、その直後の4人の手・鳴き・めくれたドラの数を残す
+      this.replay = [];
       this.lastDiscard = null;
       this.current = this.dealer;
       for (const p of this.players) {
@@ -412,6 +414,8 @@
       const k = kindOf(id);
       const d = fp.discards[fp.discards.length - 1];
       d.called = true;
+      const st = this.replay && this.replay[this.replay.length - 1];
+      if (st && st.id === id) st.cb = call.seat; // 見直し用：この打牌は鳴かれた
       if (d.riichi) fp.riichiMarkNext = true;
       let meld, forbid = [];
       if (call.type === 'pon') {
@@ -525,6 +529,11 @@
         p.discards.push({ id, riichi: showYoko, tsumogiri, called: false });
         this.discardLog.push({ seat: cur, id });
         this.lastDiscard = { seat: cur, id };
+        this.replay.push({
+          s: cur, id, tg: tsumogiri, ri: riichiNow, dn: this.doraShown,
+          h: this.players.map((q) => q.hand.slice()),
+          m: this.players.map((q) => q.melds.map((x) => Object.assign({}, x, { ids: x.ids.slice() }))),
+        });
         p.furitenTemp = false;
         if (riichiNow) {
           p.doubleRiichi = p.firstTurn && this.noCalls;

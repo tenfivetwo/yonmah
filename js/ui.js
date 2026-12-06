@@ -888,6 +888,7 @@
       c.classList.remove('show');
       void c.offsetWidth;
       c.classList.add('show');
+      c.onanimationend = () => c.classList.remove('show'); // 消えたら席の重なりの順を元に戻す
     },
     // メニューを開いている間は進めない
     async delay(ms) {
@@ -896,9 +897,23 @@
     },
     async showWin(g, info) {
       logWin(g, info);
+      // コンピュータのロンは見直せるように記録する（あなたが振り込んだ局は履歴からも開けるよう保存）
+      let rec = null;
+      if (!info.tsumo && info.winner !== 0) {
+        try {
+          rec = MJReview.build(g, info, { label: info.label + honbaText(g.honba), names: [0, 1, 2, 3].map((q) => nameOf(g, q)), pts: winPoints(info).pts });
+          if (info.loser === 0) handLog[handLog.length - 1].rp = saveReplay(rec);
+        } catch (e) { rec = null; }
+      }
       setMsg(`${info.label}　${seatName(g, info.winner)}の${info.tsumo ? 'ツモ' : 'ロン'}`);
       await winScene(g, info);
-      return showDialog(winContent(g, info), [{ label: '次へ', main: true }], { movable: true });
+      const c = winContent(g, info);
+      if (rec) {
+        const b = el('button', 'rvopen', info.loser === 0 ? 'この局を見直す（なぜ当たったか）' : 'この局を見直す');
+        b.addEventListener('click', () => openReview(rec));
+        c.appendChild(b);
+      }
+      return showDialog(c, [{ label: '次へ', main: true }], { movable: true });
     },
     async showDraw(g, info) {
       logDraw(g, info);
@@ -1265,6 +1280,12 @@
       const what = (h.tsumo ? `<b>${h.w}</b> のツモ` : `<b>${h.l}</b> → <b>${h.w}</b> に振り込み`) + (h.multi ? '（ダブロン）' : '') + (h.pao ? `（パオ：${h.pao}）` : '');
       d.innerHTML = `<span class="lb">${h.label}</span><span class="wh">${what}</span><span class="pt">${h.pts}</span>` +
         `<small>${h.head}　${h.yaku.join('・')}</small>`;
+      const rp = h.rp && loadReplay(h.rp);
+      if (rp) {
+        const btn = el('button', 'rvbtn', '見直す');
+        btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openReview(rp); });
+        d.appendChild(btn);
+      }
     } else {
       const what = h.nagashi && h.nagashi.length ? `流し満貫（${h.nagashi.join('・')}）`
         : h.t === 'draw' ? `流局（テンパイ：${h.tenpai.length ? h.tenpai.join('・') : 'なし'}）` : `途中流局（${h.reason}）`;
@@ -1317,7 +1338,7 @@
       if (v !== 'clear') return;
       return showDialog(el('div', 'note', '成績と履歴をすべて消しますか？（元に戻せません）'),
         [{ label: '消す', main: true, value: 'yes' }, { label: 'やめる', value: 'no' }]).then((a) => {
-        if (a === 'yes') { try { localStorage.removeItem(HKEY); localStorage.removeItem(RKEY); } catch (e) { /* 何もしない */ } }
+        if (a === 'yes') { try { localStorage.removeItem(HKEY); localStorage.removeItem(RKEY); localStorage.removeItem(RPKEY); } catch (e) { /* 何もしない */ } }
         showHome();
       });
     });
@@ -1448,6 +1469,176 @@
     });
   }
   $('#menuBtn').addEventListener('click', () => { if ($('#overlay').hidden && !peeking && !riverOpen) menuDialog(); });
+
+  // ───────── 見直し（振り込んだ局をふり返る） ─────────
+  // 記録は js/review.js が作る。あなたが振り込んだ局は最大20局まで保存して、履歴から開ける
+  const RPKEY = 'mj4-replays';
+  const RPMAX = 20;
+  function loadReplays() { try { const a = JSON.parse(localStorage.getItem(RPKEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function saveReplay(rec) {
+    const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const list = loadReplays();
+    list.unshift({ key, rec });
+    for (let n = Math.min(list.length, RPMAX); n > 0; n--) {
+      try { localStorage.setItem(RPKEY, JSON.stringify(list.slice(0, n))); return key; } catch (e) { /* 入りきらなければ古いものから減らす */ }
+    }
+    return null;
+  }
+  function loadReplay(key) { const x = loadReplays().find((r) => r.key === key); return x ? x.rec : null; }
+
+  const LV_CLS = ['lv0', 'lv1', 'lv2', 'lv3'];
+  let review = null; // { rec, ks, pos }
+  function openReview(rec) {
+    const R = MJReview;
+    const ks = R.keySteps(rec);
+    review = { rec, ks, pos: 0 };
+    let p = $('#review');
+    if (!p) { p = el('div'); p.id = 'review'; document.body.appendChild(p); }
+    p.hidden = false;
+    riverOpen = true; // 見直しの間も対局は止めておく
+    renderReview();
+  }
+  function closeReview() {
+    const p = $('#review');
+    if (p) p.hidden = true;
+    review = null;
+    riverOpen = false;
+  }
+  window.addEventListener('resize', () => { if (review) renderReview(); });
+  function rvTiles(ids, o = {}) {
+    const row = el('div', 'rvt');
+    for (const id of ids) row.appendChild(tileEl(id, { cls: o.mark && o.mark(id) }));
+    return row;
+  }
+  function rvRiver(rec, seat, upto, cur) {
+    const box = el('div', 'rvriver');
+    const list = MJReview.river(rec, seat, upto);
+    if (!list.length) box.appendChild(el('span', 'rvempty', 'まだ切っていない'));
+    let row = null;
+    list.forEach((d, i) => {
+      if (i % 6 === 0) { row = el('div', 'row'); box.appendChild(row); }
+      const cls = (d.step === cur ? 'now ' : '') + (d.tg ? 'tg ' : '') + (d.called ? 'called' : '');
+      row.appendChild(tileEl(d.id, { yoko: d.ri, cls }));
+    });
+    return box;
+  }
+  function rvHand(rec, st, seat, extra) {
+    const wrap = el('div', 'rvhand');
+    const ids = st.h[seat].slice().sort((a, b) => a - b);
+    wrap.appendChild(rvTiles(ids));
+    if (extra != null) { const x = rvTiles([extra], { mark: () => 'agari' }); x.classList.add('extra'); wrap.appendChild(x); }
+    if (st.m[seat].length) {
+      const ms = el('div', 'rvmeldrow');
+      for (const m of st.m[seat]) ms.appendChild(meldEl(m, seat));
+      wrap.appendChild(ms);
+    }
+    return wrap;
+  }
+  function renderReview() {
+    const R = MJReview;
+    const { rec, ks, pos } = review;
+    const p = $('#review');
+    const { w: aw } = viewSize();
+    const tw = Math.max(20, Math.min(36, Math.floor((Math.min(aw, 640) - 36) / 14.8)));
+    p.style.setProperty('--w', tw + 'px');
+    p.style.setProperty('--rw', Math.max(18, Math.round(tw * 0.82)) + 'px');
+    p.innerHTML = '';
+    const box = el('div', 'rvwrap');
+    const W = rec.winner, L = rec.loser, wn = rec.names[W];
+    const winK = rec.winId >> 2;
+    const head = el('div', 'rvtop');
+    head.appendChild(el('div', 'ttl', `見直し　${rec.label}`));
+    const x = el('button', 'rvx', '閉じる');
+    x.addEventListener('click', closeReview);
+    head.appendChild(x);
+    box.appendChild(head);
+    box.appendChild(el('div', 'rvsum', `<b>${wn}</b>が <b>${rec.names[L]}</b>の<b>${MJ.kindName(winK)}</b>でロン（${rec.pts}${rec.yaku && rec.yaku.length ? '　' + rec.yaku.map(([n]) => n).join('・') : ''}）`));
+    // 進める・戻す
+    const nav = el('div', 'rvnav');
+    const prev = el('button', '', '◀');
+    const next = el('button', '', '▶');
+    const range = el('input');
+    range.type = 'range'; range.min = 0; range.max = ks.length - 1; range.value = pos;
+    prev.disabled = pos === 0; next.disabled = pos === ks.length - 1;
+    prev.addEventListener('click', () => { review.pos = Math.max(0, pos - 1); renderReview(); });
+    next.addEventListener('click', () => { review.pos = Math.min(ks.length - 1, pos + 1); renderReview(); });
+    range.addEventListener('input', () => { review.pos = +range.value; renderReview(); });
+    nav.appendChild(prev); nav.appendChild(range); nav.appendChild(next);
+    box.appendChild(nav);
+    const i = ks[pos], st = rec.steps[i];
+    const isFinal = pos === ks.length - 1;
+    const body = el('div', 'rvbody');
+    if (!isFinal) {
+      const n = R.stepNotes(rec, i);
+      body.appendChild(el('div', 'rvstep', `<b>${n.turn}巡目</b>　${wn}が <b>${MJ.kindName(st.id >> 2)}</b> を${st.ri ? 'リーチで' : ''}${st.tg ? 'ツモ切り' : '手出し'}`));
+      body.appendChild(el('h4', '', `${wn}の手（切ったあと）<span class="sh">${n.now.shanten === 0 ? 'テンパイ' : n.now.shanten + '向聴'}</span>`));
+      body.appendChild(rvHand(rec, st, W));
+      body.appendChild(el('h4', '', `${wn}の河`));
+      body.appendChild(rvRiver(rec, W, i, i));
+      if (n.notes.length) {
+        body.appendChild(el('h4', '', 'ここで分かること'));
+        const ul = el('ul', 'rvnotes');
+        for (const nt of n.notes) ul.appendChild(el('li', 'n-' + nt.t, nt.s));
+        body.appendChild(ul);
+      }
+      const det = el('details', 'rvothers');
+      det.appendChild(el('summary', '', 'ほかの人の河（ここまで）'));
+      for (let q = 0; q < 4; q++) {
+        if (q === W) continue;
+        det.appendChild(el('div', 'rvlab', `${rec.winds[q]}　${rec.names[q]}`));
+        det.appendChild(rvRiver(rec, q, i, -1));
+      }
+      body.appendChild(det);
+      if (pos === 0) body.appendChild(el('div', 'rvhint', `▶ で${wn}の打牌ごとに進みます。最後はロンの場面で、${rec.names[L]}の手の牌ごとの危なさを出します。`));
+    } else {
+      const f = R.finalInfo(rec);
+      body.appendChild(el('div', 'rvstep fin', `<b>ロン</b>　${rec.names[L]}の <b>${MJ.kindName(winK)}</b> で${wn}の和了` + (f.tenpaiTurn ? `（テンパイは${f.tenpaiTurn}巡目から）` : '')));
+      body.appendChild(el('h4', '', `${wn}の手`));
+      body.appendChild(rvHand(rec, st, W, rec.winId));
+      body.appendChild(el('div', 'rvwait', f.now.waits.length ? `待ち：${R.waitsText(st.h[W], st.m[W].length, f.now.waits)}` : ''));
+      body.appendChild(el('h4', '', `${wn}の河`));
+      body.appendChild(rvRiver(rec, W, i, -1));
+      body.appendChild(el('h4', '', `${rec.names[L]}が切る前の手と、${wn}に対する危なさ`));
+      const handBox = el('div', 'rvdanger');
+      const lvOf = new Map(f.tiles.map((t) => [t.k, t.level]));
+      const ids = f.lHand.slice().sort((a, b) => a - b);
+      for (const id of ids) {
+        const k = id >> 2, lv = lvOf.get(k);
+        const cell = el('div', 'rvdc ' + LV_CLS[lv] + (id === rec.winId ? ' hit' : ''));
+        cell.appendChild(tileEl(id));
+        cell.appendChild(el('span', 'chip', R.LEVEL[lv]));
+        handBox.appendChild(cell);
+      }
+      body.appendChild(handBox);
+      body.appendChild(el('div', 'rvlegend', '<span class="lv0">安全</span><span class="lv1">わりと安全</span><span class="lv2">注意</span><span class="lv3">危険</span>　（当たった牌は赤い枠）'));
+      const why = el('div', 'rvwhy');
+      why.appendChild(el('div', 'h', `${MJ.kindName(winK)}が危なかった理由`));
+      const ul = el('ul');
+      for (const r of f.ron.reasons) ul.appendChild(el('li', '', r));
+      why.appendChild(ul);
+      body.appendChild(why);
+      body.appendChild(el('h4', '', 'まとめ'));
+      const ul2 = el('ul', 'rvnotes');
+      for (const l of f.lessons) ul2.appendChild(el('li', '', l));
+      body.appendChild(ul2);
+      const det = el('details', 'rvall');
+      det.appendChild(el('summary', '', '牌ごとの理由を見る'));
+      for (const t of f.tiles) {
+        const row = el('div', 'rvreason');
+        row.appendChild(tileEl(t.ids[0]));
+        const tx = el('div', 'tx');
+        tx.appendChild(el('span', 'chip ' + LV_CLS[t.level], R.LEVEL[t.level]));
+        tx.appendChild(el('span', '', t.reasons.join('。')));
+        row.appendChild(tx);
+        det.appendChild(row);
+      }
+      body.appendChild(det);
+      if (!f.ctx.riichi && !st.m[W].length) body.appendChild(el('div', 'rvhint', 'リーチのない相手は、テンパイかどうかが見えません。危なさは「テンパイしていたら」の目安です。'));
+      body.appendChild(el('div', 'rvhint', '危なさは、スジ・壁・現物などの考え方による目安です。読みは確率の話なので、「安全」以外は当たることもあります。'));
+    }
+    box.appendChild(body);
+    p.appendChild(box);
+  }
 
   // ───────── 河を大きく見る ─────────
   // 卓の河をタップすると、その人の捨て牌を切った順に大きく並べる（鳴かれた牌も薄く入れる）。開いている間は対局を止める
