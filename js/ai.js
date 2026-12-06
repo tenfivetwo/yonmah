@@ -261,6 +261,8 @@
       const kinds = MJ.YAOCHU.filter((k) => c[k] > 0).length;
       if (kinds < 11) return { type: 'kyuushu' };
     }
+    // リーチ後でも、待ちが変わらない暗槓はする（ドラが増え、嶺上牌でツモの機会も増える）
+    if (p.riichi && o.ankan.length) return { type: 'ankan', kind: o.ankan[0] };
     if (p.riichi) return { type: 'discard', id: p.drawn };
     const th = threats(game, seat);
     const c = toCounts(p.hand);

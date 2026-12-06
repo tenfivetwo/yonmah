@@ -622,7 +622,7 @@
         selected = null;
         const done = (a) => { this.state = null; selected = null; setButtons([]); res(a); render(); };
         this.state = { mode: 'turn', o, resolve: done };
-        if (p.riichi && !o.tsumo) {
+        if (p.riichi && !o.tsumo && !o.ankan.length) {
           setMsg('リーチ中（自動でツモ切り）');
           setButtons([]);
           render();
@@ -644,6 +644,11 @@
       setMsg(o.afterCall ? '鳴いたので1枚切ってください' : '切る牌を選んでください');
       if (o.tsumo) list.push({ label: 'ツモ', cls: 'tsumo', onClick: () => st.resolve({ type: 'tsumo' }) });
       if (p.riichi) {
+        // リーチ後の暗槓（待ちが変わらないときだけ選べる）
+        if (o.ankan.length) {
+          setMsg('リーチ中：カンできます（待ちは変わりません）');
+          for (const k of o.ankan) list.push({ label: 'カン', cls: 'call', tiles: [k * 4 + 1], onClick: () => st.resolve({ type: 'ankan', kind: k }) });
+        }
         list.push({ label: 'ツモ切り', cls: 'pass', onClick: () => st.resolve({ type: 'discard', id: p.drawn }) });
       } else {
         if (o.riichi.length) list.push({ label: 'リーチ', cls: 'riichi', onClick: () => {
@@ -1432,7 +1437,7 @@
       settings.pao ? 'パオあり：大三元の3つ目・大四喜の4つ目を鳴かせた人が責任払い（ツモは全額、他の人からのロンは半分）。' : 'パオ（責任払い）はなし。',
       settings.nagashi ? '流し満貫あり：流局時に捨て牌がすべて么九牌で鳴かれていなければ満貫（ノーテン罰符はなし）。' : '流し満貫はなし。',
       settings.kiriage ? '切り上げ満貫あり：30符4翻・60符3翻は満貫。' : '切り上げ満貫はなし（30符4翻は7700点）。',
-      'リーチ後は自動でツモ切り。リーチ後の暗槓はできません。',
+      'リーチ後は自動でツモ切り。リーチ後の暗槓は、ツモった牌で待ちも手の形も変わらないときだけできます（カンのボタンが出ます）。',
       '途中流局：九種九牌（宣言したとき）・四風連打・四家立直・四開槓。',
       '数え役満あり。役満の重なりは足し算。ダブル役満はなし。ルールはホーム画面の「ルール」で選べます。',
       '流局のときの供託は次へ持ち越し、最後に残った分はトップが受け取ります。',

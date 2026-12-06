@@ -120,6 +120,31 @@ const yakuman = (name) => ({ yaku: [[name, 1]], han: 0, fu: 0, yakuman: 1, base:
     eq('三家和は流局', [r.type, r.reason], ['abort', '三家和']);
   }
 
+  // ── リーチ後の暗槓 ──
+  {
+    // 一萬3枚＋四萬五萬（三萬・六萬待ち）に一萬をツモ → 待ちが変わらないのでカンできる
+    const g = setup();
+    const p = g.players[0];
+    const id = (k, n) => k * 4 + n;
+    p.hand = [id(0, 0), id(0, 1), id(0, 2), id(10, 0), id(11, 0), id(12, 0), id(22, 0), id(23, 0), id(24, 0), id(26, 0), id(26, 1), id(3, 0), id(4, 0), id(0, 3)];
+    p.drawn = id(0, 3); p.riichi = true;
+    eq('リーチ後の暗槓：待ちが同じならできる', g.turnOptions(0, {}).ankan, [0]);
+    // 一萬をツモ切りでなく手の中の牌で（送り槓）はそもそも4枚目がツモ牌でないとだめ
+    p.drawn = id(26, 1);
+    eq('リーチ後の暗槓：ツモ牌でなければできない', g.turnOptions(0, {}).ankan, []);
+  }
+  {
+    // 三萬3枚＋四萬（二萬・五萬・四萬待ち）に三萬をツモ → カンすると四萬単騎だけになるのでできない
+    const g = setup();
+    const p = g.players[0];
+    const id = (k, n) => k * 4 + n;
+    p.hand = [id(2, 0), id(2, 1), id(2, 2), id(3, 0), id(10, 0), id(11, 0), id(12, 0), id(22, 0), id(23, 0), id(24, 0), id(26, 0), id(26, 1), id(26, 2), id(2, 3)];
+    p.drawn = id(2, 3); p.riichi = true;
+    eq('リーチ後の暗槓：待ちが変わるならできない', g.turnOptions(0, {}).ankan, []);
+    p.riichi = false;
+    eq('リーチ前ならできる', g.turnOptions(0, {}).ankan, [2]);
+  }
+
   // ── 読み ──
   {
     // 萬子で2つ鳴いて、萬子を1枚も切っていない人は染め手として警戒する

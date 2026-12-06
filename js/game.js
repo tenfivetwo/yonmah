@@ -16,6 +16,26 @@
     showEnd() { return Promise.resolve(); },
   };
 
+  // リーチ後に k を暗槓してよいか（hand13 はツモ牌を除いた13枚）。
+  // 待ちが同じで、どの待ちで和了っても k が刻子として使われている（手の形が変わらない）ときだけ
+  function riichiKanOk(hand13, meldCount, k) {
+    const c = toCounts(hand13);
+    if (c[k] !== 3) return false;
+    const before = MJ.waits(c, meldCount);
+    c[k] -= 3;
+    const after = MJ.waits(c, meldCount + 1).filter((w) => w !== k);
+    c[k] += 3;
+    if (!before.length || before.length !== after.length || before.some((w, i) => w !== after[i])) return false;
+    for (const w of before) {
+      c[w]++;
+      const ds = MJ.decompose(c);
+      const ok = ds.length > 0 && ds.every((d) => d.sets.some((x) => x.t === 'k' && x.k === k));
+      c[w]--;
+      if (!ok) return false;
+    }
+    return true;
+  }
+
   class CpuAgent {
     async turn(game, seat, o) {
       const p = game.players[seat];
@@ -284,6 +304,11 @@
         if (!p.riichi && this.wall.length > 0 && this.kanCount < 4) {
           for (let k = 0; k < 34; k++) if (c[k] === 4) o.ankan.push(k);
           for (const m of p.melds) if (m.type === 'pon' && c[m.kind] >= 1) o.kakan.push(m.kind);
+        }
+        // リーチ後の暗槓：ツモってきた牌で、待ちも手の形も変わらないときだけ
+        if (p.riichi && p.drawn != null && this.wall.length > 0 && this.kanCount < 4) {
+          const k = kindOf(p.drawn);
+          if (c[k] === 4 && riichiKanOk(p.hand.filter((id) => id !== p.drawn), mc, k)) o.ankan.push(k);
         }
         if (p.firstTurn && this.noCalls && MJ.YAOCHU.filter((k) => c[k] > 0).length >= 9) o.kyuushu = true;
         const menzen = p.melds.every((m) => m.type === 'ankan');
